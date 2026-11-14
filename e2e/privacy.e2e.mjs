@@ -25,6 +25,8 @@ const FAKE_ANSWERS = {
   // what Nano found in the user's own test letter: full names only, no "Dear Yi-Wen"
   "HR letter": "ORG: Hengyuan Technology Co., Ltd\nPERSON: Yi-Wen Chen\nADDRESS: 4F, No. 6, Lane 188, Sec. 1, Wenhua Rd., Banqiao Dist., New Taipei City\n" +
     "ORG: Shuguang Commercial Bank, Banqiao Branch\nPERSON: Chen, Yi-Wen\nORG: Taipei Heng-An Hospital\nORG: Chengguang Semiconductor\nPERSON: Chih-Hao Lin\nORG: Project Blue Whale",
+  // rule-pack samples: everything private in them is a fixed format, so the names model finds nothing
+  "Developer paste": "None", "Payment details": "None", "ID numbers": "None",
 };
 
 function fakeLanguageModel(answers, samples, startState) {

@@ -89,4 +89,42 @@ Ext. 2216 | zhihao.lin@hengyuan.example`,
       "NDA-2026-0912", "Chih-Hao Lin", "2216", "zhihao.lin@hengyuan.example", "214,000", "150,000", "62.5", "3.84 billion",
       "Project Blue Whale"],
   },
+  {
+    name: "Developer paste",
+    text: `$ cd /Users/james.chen/projects/acme-billing
+$ cat .env
+DATABASE_URL=postgres://admin:S3cr3tPass!@db.internal.acme-corp.com:5432/billing
+AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
+AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+STRIPE_SECRET_KEY=sk_live_51H8xYzAbCdEfGhIjKlMnOpQr
+GITHUB_TOKEN=ghp_16C7e42F292c6912E7710c838347Ae178B4a
+OPENAI_API_KEY=sk-proj-Abc123Def456Ghi789Jkl012Mno345
+$ curl -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U" https://api.internal.acme-corp.com/v1/invoices?api_key=f81d4fae7dec11d0a76500a0c91e6bf6
+$ ssh deploy@10.12.4.27 -i ~/.ssh/acme_prod.pem
+Traceback (most recent call last):
+  File "/Users/james.chen/projects/acme-billing/app/billing.py", line 42, in charge
+    client = stripe.Client(api_key="sk_live_51H8xYzAbCdEfGhIjKlMnOpQr")
+-----BEGIN RSA PRIVATE KEY-----
+MIIEpAIBAAKCAQEA7bq98IbbrS9KJpUcAv3n
+hG5xQ0r8LmWk2VbT9sNcD4eYfZ1aRjKpUo7
+T3sYvB8nQ2mXc6LwZ0dFhJ5gK1rPqA9eU4i=
+-----END RSA PRIVATE KEY-----`,
+    expected: ["james.chen", "S3cr3tPass!", "db.internal.acme-corp.com", "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "sk_live_51H8xYzAbCdEfGhIjKlMnOpQr", "ghp_16C7e42F292c6912E7710c838347Ae178B4a", "sk-proj-Abc123Def456Ghi789Jkl012Mno345",
+      "eyJhbGciOiJIUzI1NiJ9", "api.internal.acme-corp.com", "f81d4fae7dec11d0a76500a0c91e6bf6", "10.12.4.27",
+      "MIIEpAIBAAKCAQEA7bq98IbbrS9KJpUcAv3n", "hG5xQ0r8LmWk2VbT9sNcD4eYfZ1aRjKpUo7", "T3sYvB8nQ2mXc6LwZ0dFhJ5gK1rPqA9eU4i="],
+  },
+  {
+    name: "Payment details",
+    text: `Please wire EUR 48,200 to IBAN DE89 3704 0044 0532 0130 00 (SWIFT: COBADEFFXXX) by Friday.
+US vendor: routing number 021000021, account 000123456789. EIN: 12-3456789.
+Join the review call: https://zoom.us/j/98765432100?pwd=Qm9Ob2JIdlZ3c2t4Zz09`,
+    expected: ["DE89 3704 0044 0532 0130 00", "COBADEFFXXX", "021000021", "000123456789", "12-3456789", "Qm9Ob2JIdlZ3c2t4Zz09", "48,200", "98765432100"],
+  },
+  {
+    name: "ID numbers",
+    text: `Applicant SSN 123-45-6789, UK National Insurance QQ 12 34 56 C, PAN ABCPE1234F, Taiwan ID A123456789.
+Passport No.: X1234567. Driver's License: D1234-56789-01234.`,
+    expected: ["123-45-6789", "QQ 12 34 56 C", "ABCPE1234F", "A123456789", "X1234567", "D1234-56789-01234"],
+  },
 ];

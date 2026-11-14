@@ -17,6 +17,9 @@ const IDEAL_NAMES = {
   // What Nano found in the user's run (it found full names but not "Dear Yi-Wen,").
   "HR letter": "ORG: Hengyuan Technology Co., Ltd\nPERSON: Yi-Wen Chen\nADDRESS: 4F, No. 6, Lane 188, Sec. 1, Wenhua Rd., Banqiao Dist., New Taipei City\n" +
     "ORG: Shuguang Commercial Bank, Banqiao Branch\nPERSON: Chen, Yi-Wen\nORG: Taipei Heng-An Hospital\nORG: Chengguang Semiconductor\nPERSON: Chih-Hao Lin\nORG: Project Blue Whale",
+  "Developer paste": "None",
+  "Payment details": "None",
+  "ID numbers": "None",
 };
 
 function pipeline(text, modelRaw) {
@@ -185,8 +188,10 @@ test("rows never cut through a hidden value, and both sides rebuild the full tex
     const base = [...ruleSpans(s.text), ...groundSpans(s.text, parseNameList(IDEAL_NAMES[s.name])).ok];
     const { masked, pieces } = mask(s.text, [...base, ...nameParts(s.text, base)]);
     const rows = alignedRows(s.text, pieces);
-    assert.equal(rows.map((r) => r.orig).join(""), s.text.replace(/\n/g, ""), s.name);
-    assert.equal(rows.map((r) => r.masked).join(""), masked.replace(/\n/g, ""), s.name);
+    // rows split at newlines (dropped), except inside a multi-line hidden value such as a private key
+    const flat = (x) => x.replace(/\n/g, "");
+    assert.equal(flat(rows.map((r) => r.orig).join("")), flat(s.text), s.name);
+    assert.equal(flat(rows.map((r) => r.masked).join("")), flat(masked), s.name);
     for (const r of rows) assert.deepEqual(leaks(r.masked, s.expected), [], `${s.name}: ${r.masked}`);
   }
 });
@@ -304,4 +309,107 @@ test("sameAs: a nickname takes the placeholder of the value it stands for, and r
   assert.equal(unmask("Thanks [PERSON_1]", b.map), "Thanks Kevin Liu");
   const c = mask("Kev said hi.", [{ text: "Kev", type: "PERSON", sameAs: "Nobody" }]); // target gone: still hidden
   assert.equal(c.masked, "[PERSON_1] said hi.");
+});
+
+test("rule pack: developer secrets, finance numbers and national IDs are hidden by rules alone", () => {
+  for (const name of ["Developer paste", "Payment details", "ID numbers"]) {
+    const s = SAMPLES.find((x) => x.name === name);
+    const { masked } = mask(s.text, ruleSpans(s.text));
+    assert.deepEqual(leaks(masked, s.expected), [], `${name}:\n${masked}`);
+  }
+});
+
+test("rule pack: code structure stays readable (only values are replaced)", () => {
+  const s = SAMPLES.find((x) => x.name === "Developer paste");
+  const { masked } = mask(s.text, ruleSpans(s.text));
+  for (const keep of ["STRIPE_SECRET_KEY=", "AWS_ACCESS_KEY_ID=", "$ curl -H \"Authorization: Bearer ", "postgres://", "/projects/acme-billing/app/billing.py", "line 42, in charge"])
+    assert.ok(masked.includes(keep), `${keep}\n${masked}`);
+});
+
+test("rule pack: no false alarms on ordinary code and prose", () => {
+  const benign = [
+    "primary_key = True", "token = None", "password_reset_url = settings.RESET_URL", "keyboard layout", "monkey = banana",
+    "Version 1.2.3 and build 2026.11.14", "TERMINAL SESSION ENDED", "CONFIDENTIAL", "Call me at 3 pm.",
+    "const apiKey = process.env.API_KEY;", "export SECRET=$SECRET_FROM_VAULT", "localhost:8080 and 127.0.0.1",
+    // found by scanning the Python standard library, /etc and npm READMEs:
+    "chrome.storage.local keeps it", "x = threading.local()", "see https://web.dev/articles and https://protobuf.dev/", "config.prod.url",
+    "self.user, self.password = user, password", "IDENTIFIER", "Tokenizer2 runs", "tls_key = /etc/ssl/private/srv_key.pem",
+    "self.key = '_threading_local._localimpl.' + str(id(self))", "* key: `parse-positional-numbers`", "the token: was revoked",
+    "http://user:password@proxy.example.com:3128/", "secret = app.config.jwtSecret", "token = current_user.session.token",
+  ].join("\n");
+  const found = ruleSpans(benign).map((r) => `${r.type}:${r.text}`);
+  assert.deepEqual(found, [], found.join(" | "));
+});
+
+test("a multi-line private key is one hidden value on one row; its BEGIN/END lines stay readable", () => {
+  const s = SAMPLES.find((x) => x.name === "Developer paste");
+  const { masked, pieces } = mask(s.text, ruleSpans(s.text));
+  assert.match(masked, /-----BEGIN RSA PRIVATE KEY-----\n\[SECRET_\d+\]\n-----END RSA PRIVATE KEY-----/);
+  const rows = alignedRows(s.text, pieces);
+  const keyRows = rows.filter((r) => r.orig.includes("hG5xQ0r8"));
+  assert.equal(keyRows.length, 1);
+  assert.ok(keyRows[0].orig.includes("MIIEpAIB") && keyRows[0].orig.includes("T3sYvB8n"), "key split over rows");
+  const flat = (x) => x.replace(/\n/g, "");
+  assert.equal(flat(rows.map((r) => r.orig).join("")), flat(s.text));
+  assert.equal(flat(rows.map((r) => r.masked).join("")), flat(masked));
+});
+
+test("rules stay fast on hostile pastes (minified code, base64, long whitespace): no input takes seconds", () => {
+  const N = 50000;
+  const cases = { spaces: "Password" + " ".repeat(N) + "x", indent: ("    ".repeat(40) + "x = 1\n").repeat(2000), digits: "1".repeat(N),
+    dots: "a.".repeat(N / 2), colons: "a:".repeat(N / 2), hexcolon: "ab:".repeat(N / 3), word: "a".repeat(N), eq: "key=".repeat(N / 4),
+    begin: "-----BEGIN RSA PRIVATE KEY-----\n" + "A".repeat(N), at: "a@".repeat(N / 2), caps: "AB12 ".repeat(N / 5) };
+  for (const [k, t] of Object.entries(cases)) {
+    const t0 = performance.now();
+    ruleSpans(t);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 1000, `${k}: ${Math.round(ms)} ms`);
+  }
+});
+
+test("rule pack: values are cut at the right place", () => {
+  const cases = [
+    ['PASSWORD="foobar"', "foobar"], ["mapname=mapper,pass=foo,fstype=ext4", "foo"], ["?pwd=Qm9O&lang=en", "Qm9O"],
+    ['{"api_key": "abc123def456ghi"}', "abc123def456ghi"], ["db_password: hunter2 # prod", "hunter2"], ["password: hunter", "hunter"],
+    ["ssh james@10.0.0.4", "10.0.0.4"], ["ssh james@10.0.0.4", "james"], ["C:\\Users\\yiwen.chen\\Desktop", "yiwen.chen"],
+    ["https://www.linkedin.com/in/yi-wen-chen-123/", "yi-wen-chen-123"], ["curl https://staging.acme.com/health", "staging.acme.com"],
+    ["mongodb+srv://app:Pa55w0rd@cluster0.ab1cd.mongodb.net/db", "Pa55w0rd"], ["mongodb+srv://app:Pa55w0rd@cluster0.ab1cd.mongodb.net/db", "cluster0.ab1cd.mongodb.net"],
+  ];
+  for (const [text, want] of cases) {
+    const got = ruleSpans(text).map((s) => s.text);
+    assert.ok(got.includes(want), `${text} -> ${JSON.stringify(got)} (want ${want})`);
+    assert.ok(!got.some((g) => g !== want && g.includes(want) && g.length > want.length + 1 && !/[@:/]/.test(text.slice(text.indexOf(g), text.indexOf(g) + g.length).replace(want, ""))),
+      `${text}: ${want} swallowed into a longer value ${JSON.stringify(got)}`);
+  }
+});
+
+test("rule pack: vendor keys are caught bare in prose, without a variable name to give them away", () => {
+  const keys = ["AKIAIOSFODNN7EXAMPLE", "ghp_16C7e42F292c6912E7710c838347Ae178B4a", "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstu",
+    "sk_live_51H8xYzAbCdEfGhIjKlMnOpQr", "xoxb-1234567890-abcdefghijkl", "AIzaSyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY",
+    "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx", "sk-proj-Abc123Def456Ghi789Jkl012Mno345", "glpat-AbCdEfGhIjKlMnOpQrSt",
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"];
+  for (const k of keys) {
+    const text = `I accidentally committed ${k} yesterday, is that bad?`;
+    const { masked } = mask(text, ruleSpans(text));
+    assert.ok(!masked.includes(k.slice(0, 12)), `${k} -> ${masked}`);
+  }
+});
+
+test("rule pack: numbers are caught by their shape even without a label", () => {
+  const cases = [["Please send it to DE89 3704 0044 0532 0130 00 today.", "DE89 3704 0044 0532 0130 00"], ["It said 123-45-6789 on the form.", "123-45-6789"],
+    ["Card holder A123456789 renewed.", "A123456789"], ["The W-9 shows 12-3456789 as the employer.", "12-3456789"], ["ABA 021000021 for wires.", "021000021"],
+    ["NRIC S1234567D on file.", "S1234567D"], ["CPF 123.456.789-09 ok", "123.456.789-09"], ["RRN 900101-1234567 ok", "900101-1234567"]];
+  for (const [text, v] of cases) {
+    const { masked } = mask(text, ruleSpans(text));
+    // no piece of the value may stay visible (a partial match once left "DE89 ... 00" of an IBAN)
+    for (const piece of v.split(/[\s.-]+/)) assert.ok(!new RegExp(`\\b${piece}\\b`).test(masked), `${text} -> ${masked} (piece ${piece})`);
+  }
+});
+
+test("field labels from the rule pack are not flagged as possible names", () => {
+  for (const name of ["ID numbers", "Payment details", "Developer paste"]) {
+    const s = SAMPLES.find((x) => x.name === name);
+    const { masked } = mask(s.text, ruleSpans(s.text));
+    assert.deepEqual(suggestions(masked), [], name);
+  }
 });

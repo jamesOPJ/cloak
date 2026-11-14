@@ -3,7 +3,7 @@
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB", "SECRET", "HIDDEN"];
+export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB", "SECRET", "USER", "HOST", "HIDDEN"];
 // "CUSTOM" spans come from the user's own rules and carry their replacement word in `label`.
 
 // Fixed-format detectors: cheap, deterministic, never leave the device.
@@ -11,48 +11,219 @@ export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID
 // between the label and the value broke the first version of these rules on a real letter.
 const MD = "(?:\\*\\*|__|\\*|_)?";
 // Separator optional: only for values with a strict shape (digits, dates), e.g. "CVV 731", "Ext. 2216".
-const LABEL = (words) => `(?<=\\b(?:${words})\\.?\\s*${MD}\\s*[:#\\-–]?\\s*${MD}\\s*)`;
+const LABEL = (words) => `\\b(?:${words})(?![A-Za-z])(?=[.\\s*_:#\\-–])\\.?\\s{0,3}${MD}\\s{0,3}[:#\\-–]?\\s{0,3}${MD}\\s{0,3}(?<v>`;
 // Separator required: for free-form values. Without it, prose like "change this password the first time"
 // turned "the" into a password and hid every "the" in a real letter.
-const LABEL_SEP = (words) => `(?<=\\b(?:${words})\\.?\\s*${MD}\\s*[:=]\\s*${MD}\\s*)`;
+const LABEL_SEP = (words) => `\\b(?:${words})(?![A-Za-z])\\.?\\s{0,3}${MD}\\s{0,3}[:=]\\s{0,3}${MD}\\s{0,3}(?<v>`;
+// Labels are matched FORWARD and the value is the named group "v". The first version used variable-length
+// lookbehinds; on pasted code with long indentation runs they took ~8 s per 20 KB (each \s* re-scanned).
 const MONTH = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?";
 const SECRET_WORDS = "(?:Temporary |Temp |One-time |New )?(?:Password|Passcode|Passphrase|PIN|CVV2?|CVC|Security Code|API Key|" +
   "Secret(?: Key)?|Access (?:Token|Code)|Token|OTP)";
 const ID_WORDS = "National ID(?: No| Number)?|ID (?:No|Number|Card)|Passport(?: No| Number)?|SSN|Social Security(?: No| Number)?|" +
   "Employee ID|Staff ID|Member(?:ship)? (?:No|ID|Number)|Policy (?:No|Number)|Account (?:No|Number)|Acct(?: No)?|" +
   "(?:Medical )?Record (?:No|Number)|MRN|Ref(?:erence)? (?:No|Number)|Case (?:No|Number)|Invoice (?:No|Number)|" +
-  "Order (?:No|Number)|Contract (?:No|Number)|Tax ID|VAT (?:No|Number)|License (?:No|Number)|Username|User ?name|User ID|Login";
+  "Order (?:No|Number)|Contract (?:No|Number)|Tax ID|VAT (?:No|Number)|License (?:No|Number)|Username|User ?name|User ID|Login|" +
+  "Driver['’]?s? Licen[cs]e(?: No| Number)?|Driving Licen[cs]e(?: No| Number)?|DL (?:No|Number)";
+const CUR = "USD|EUR|GBP|JPY|CHF|CAD|AUD|NZD|HKD|SGD|CNY|RMB|TWD|NTD|INR|KRW|SEK|NOK|DKK";
 const RULES = [
-  ["EMAIL", /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g],
+  ["EMAIL", /(?<![\w.+-])(?<!:\/\/[^\s/:@]{1,64}:)[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}\b/g], // not "deploy@10.12.4.27" (a login, handled below)
   ["PHONE", /(?:\+?\d{1,2}[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g],
   // international numbers always start with "+": +886 938-271-604, +44 20 7946 0958
   ["PHONE", /\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s.-]\d{2,4}){1,4}\b/g],
-  ["PHONE", new RegExp(LABEL("Mobile|Mob|Phone|Tel|Telephone|Cell|Fax|Ext|Extension") + "\\+?\\d(?:[\\d().-]|\\s(?=[\\d(]))*\\d", "gi")],
-  ["MONEY", /[$€£]\s?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:k|K|m|M|million|billion))?|\b\d+(?:\.\d+)?\s?(?:USD|EUR|GBP)\b/g],
+  ["PHONE", new RegExp(LABEL("Mobile|Mob|Phone|Tel|Telephone|Cell|Fax|Ext|Extension") + "\\+?\\d(?:[\\d().-]|\\s(?=[\\d(]))*\\d" + ")", "gi")],
+  ["MONEY", /[$€£¥₹]\s?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:k|K|m|M|million|billion))?|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|EUR|GBP|JPY|CHF|TWD|NTD|HKD|SGD|CNY|INR)\b/g],
+  ["MONEY", new RegExp(`\\b(?:${CUR})\\s?\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?(?:\\s?(?:k|K|m|M|million|billion)\\b)?`, "g")], // "EUR 48,200"
+  // ---- national and tax IDs (before ACCOUNT so a 12-digit Aadhaar is called an ID) ----
+  ["ID", /\b(?!000|666)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g],                     // US SSN / ITIN
+  ["ID", /\b\d{2}-\d{7}\b/g],                                                    // US EIN
+  ["ID", /\b[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D]\b/g],                          // UK National Insurance
+  ["ID", /\b[A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z]\b/g],                            // India PAN
+  ["ID", /\b[A-Z][1289]\d{8}\b/g],                                                // Taiwan national ID / ARC
+  ["ID", /\b[STFGM]\d{7}[A-Z]\b/g],                                               // Singapore NRIC / FIN
+  ["ID", /\b[A-Z]{1,2}\d{6}\s?\([0-9A]\)/g],                                      // Hong Kong ID
+  ["ID", /\b\d{6}-[1-4]\d{6}\b/g],                                                // Korea RRN
+  ["ID", /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g],                                       // Brazil CPF
+  ["ID", /\b[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d\b/g],                             // Mexico CURP
+  ["ID", new RegExp(LABEL("SIN|Social Insurance(?: No| Number)?") + "\\d{3}[ -]?\\d{3}[ -]?\\d{3}\\b" + ")", "gi")], // Canada
+  ["ID", new RegExp(LABEL("Aadhaar(?: No| Number)?|UIDAI|My ?Number") + "\\d{4}[ -]?\\d{4}[ -]?\\d{4}\\b" + ")", "gi")], // India, Japan
+  ["ID", new RegExp(LABEL("NHS(?: No| Number)?") + "\\d{3}[ -]?\\d{3}[ -]?\\d{4}\\b" + ")", "gi")],
+  ["ID", new RegExp(LABEL("DNI|NIE|NIF") + "[XYZ]?\\d{7,8}[A-Z]\\b" + ")", "gi")],
+  ["ID", new RegExp(LABEL("Steuer-?ID|Steuernummer|Tax(?:payer)? (?:ID|No|Number)|TIN|ITIN|EIN|FEIN|ABN|UTR|GST(?: No| Number)?") +
+    "\\d(?:[\\d/.-]|\\s(?=\\d)){6,14}\\d" + ")", "gi")],
+  ["ID", new RegExp(LABEL("VAT(?: Reg(?:istration)?)?(?: No| Number| ID)?|USt-?IdNr|TVA") + "(?:[A-Z]{2,3}[ -]?)?\\d(?:[\\dA-Z.-]|\\s(?=\\d)){6,14}[\\dA-Z]" + ")", "gi")],
+  ["ID", /(?:統一編號|統編|统一编号)\s{0,3}[:：]?\s{0,3}(?<v>\d{8})(?!\d)/g],                 // Taiwan business ID
+  // ---- bank details ----
+  ["ACCOUNT", /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g, (v) => (v.match(/\d/g) || []).length >= 10], // IBAN
+  ["ACCOUNT", new RegExp(LABEL("SWIFT(?:\\/BIC)?(?: [Cc]ode)?|Swift(?: [Cc]ode)?|BIC(?: [Cc]ode)?") + "[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\\b" + ")", "g")],
+  ["ACCOUNT", new RegExp(LABEL("Routing(?: No| Number| #)?|ABA(?: No| Number)?|RTN") + "\\d{9}\\b" + ")", "gi")],
+  ["ACCOUNT", new RegExp(LABEL("Sort ?Code") + "\\d{2}[- ]?\\d{2}[- ]?\\d{2}\\b" + ")", "gi")],
+  ["ACCOUNT", new RegExp(LABEL("Account|Acct|A\\/C|IBAN") + "(?=(?:[\\d -]*\\d){6})\\d[\\d-]*\\d" + ")", "gi")],
   ["ACCOUNT", /\b\d{4}[- ]\d{4}[- ]\d{3,4}(?:[- ]\d{1,4})?\b|\b\d{12,19}\b/g],
-  ["ACCOUNT", /(?<=\b(?:ending(?: in)?|ends in|last four(?: digits)?)\s+)\d{4}\b/gi],
-  ["ACCOUNT", new RegExp(LABEL("Expiry|Expires|Exp|Expiration(?: Date)?|Valid Thru|Valid Through") + "\\d{1,2}\\s?\\/\\s?\\d{2,4}", "gi")],
+  ["ACCOUNT", /\b(?:ending(?: in)?|ends in|last four(?: digits)?)\s{1,3}(?<v>\d{4})\b/gi],
+  ["ACCOUNT", new RegExp(LABEL("Expiry|Expires|Exp|Expiration(?: Date)?|Valid Thru|Valid Through") + "\\d{1,2}\\s?\\/\\s?\\d{2,4}" + ")", "gi")],
   // credentials: the value right after the label, including `backticked` values
-  ["SECRET", new RegExp(LABEL_SEP(SECRET_WORDS) + "(?:`[^`\\n]+`|[^\\s`]+)", "gi")],
-  ["SECRET", new RegExp(LABEL(SECRET_WORDS) + "(?:`[^`\\n]+`|(?=[^\\s`]*\\d)[^\\s`]{3,})", "gi")], // "CVV 731", "PIN 4321"
+  ["SECRET", new RegExp(LABEL_SEP(SECRET_WORDS) + "(?:`[^`\\n]+`|[^\\s`]+)" + ")", "gi")],
+  ["SECRET", new RegExp(LABEL(SECRET_WORDS) + "(?:`[^`\\n]+`|(?=[^\\s`]*\\d)[^\\s`]{3,})" + ")", "gi")], // "CVV 731", "PIN 4321"
   ["ID", /\b[A-Z]{1,4}-\d{3,}(?:-\d+)*\b|\b[A-Z]{2,4}-\d{3}-\d{3,}\b/g],
-  ["ID", /(?<=\b(?:MRN|SSN|ID|No\.|number|#)\s*:?\s*)[A-Z0-9][A-Z0-9-]{3,}\b/g],
-  ["ID", new RegExp(LABEL_SEP(ID_WORDS) + "[A-Za-z0-9][\\w.@-]*[A-Za-z0-9]", "gi")],
-  ["ID", new RegExp(LABEL(ID_WORDS) + "(?=[\\w.@-]*\\d)[A-Za-z0-9][\\w.@-]{2,}[A-Za-z0-9]", "gi")], // no separator: needs a digit
+  ["ID", /\b(?:MRN|SSN|ID|No\.|number|#)(?![A-Za-z])\s{0,3}:?\s{0,3}(?<v>[A-Z0-9][A-Z0-9-]{3,})\b/g],
+  ["ID", new RegExp(LABEL_SEP(ID_WORDS) + "[A-Za-z0-9][\\w.@-]*[A-Za-z0-9]" + ")", "gi")],
+  ["ID", new RegExp(LABEL(ID_WORDS) + "(?=[\\w.@-]*\\d)[A-Za-z0-9][\\w.@-]{2,}[A-Za-z0-9]" + ")", "gi")], // no separator: needs a digit
   ["ADDRESS", /\b\d{1,5}\s+(?:[A-Z][a-z]+\s){1,3}(?:Ave|Avenue|St|Street|Rd|Road|Blvd|Lane|Ln|Dr|Drive|Way|Court|Ct)\b\.?(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)*)?(?:,\s*[A-Z]{2}\s+\d{5})?/g],
   ["DOB", new RegExp(LABEL("DOB|D\\.O\\.B|Date of Birth|Birth ?Date|Birthday|Born(?: on)?") +
-    `(?:${MONTH}\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+${MONTH}\\s+\\d{4}|\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})`, "gi")],
+    `(?:${MONTH}\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+${MONTH}\\s+\\d{4}|\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})` + ")", "gi")],
+  // ---- developer secrets in their vendor formats: caught anywhere, no label needed ----
+  ["SECRET", /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[A-Z0-9]{16}\b/g],          // AWS access key ID
+  ["SECRET", /\bgh[pousr]_[A-Za-z0-9]{30,}\b|\bgithub_pat_[A-Za-z0-9_]{22,}/g],          // GitHub
+  ["SECRET", /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|\bwhsec_[A-Za-z0-9]{16,}/g], // Stripe
+  ["SECRET", /\bxox[abposr]-[A-Za-z0-9-]{10,}|https:\/\/hooks\.slack\.com\/services\/[\w/]+/g], // Slack
+  ["SECRET", /\bAIza[0-9A-Za-z_-]{30,}/g],                                             // Google API key
+  ["SECRET", /\bsk-(?:ant-|proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/g],                 // OpenAI, Anthropic
+  ["SECRET", /\bglpat-[\w-]{20,}|\bnpm_[A-Za-z0-9]{30,}|\bhf_[A-Za-z0-9]{30,}|\bSG\.[\w-]{16,}\.[\w-]{16,}/g], // GitLab, npm, Hugging Face, SendGrid
+  ["SECRET", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g],          // JWT
+  ["SECRET", /\b(?:Bearer|Basic|Token)[ \t]{1,3}(?<v>(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{16,})/g], // Authorization headers
+  // private key blocks: the key material is hidden, the BEGIN/END lines stay so the text still reads as a key
+  ["SECRET", /-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----[ \t]*\r?\n(?<v>[\s\S]+?)(?=\r?\n[ \t]*-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----)/g],
+  // meeting links: the meeting ID, plus any passcode in the link (via secretAssignments)
+  ["ID", /\bzoom\.us\/(?:j|my|w|s)\/(?<v>[\w.-]+)/gi],
+  ["ID", /\bmeet\.google\.com\/(?<v>[a-z]{3}-[a-z]{4}-[a-z]{3})\b/g],
+  ["ID", /\bteams\.microsoft\.com\/l\/meetup-join\/(?<v>[^\s"'<>)]+)/g],
+  ["USER", /\blinkedin\.com\/in\/(?<v>[\w%.-]+)/gi],
 ];
+
+// ---------- developer text: assignments, connection strings, hosts, paths ----------
+// A value counts as a secret when the NAME says so: last part of AWS_SECRET_ACCESS_KEY, apiKey, "client_secret",
+// db.password, ?pwd=. "key" alone (primary_key, sort_key) also needs a random-looking value.
+const STRONG = new Set(["password", "passwd", "pwd", "pass", "passphrase", "passcode", "secret", "token", "credential",
+  "credentials", "apikey", "pat", "pin", "otp"]);
+const KEY_OWNER = new Set(["api", "secret", "access", "private", "signing", "encryption", "master", "license", "auth", "client",
+  "app", "service", "account", "ssh", "session", "webhook", "admin", "root", "deploy", "write", "read"]);
+const WEAK = new Set(["key", "auth", "sig", "signature", "salt", "cookie", "session", "sessionid", "sid"]);
+const SUFFIX = new Set(["value", "base", "b64", "base64", "hex", "str", "raw", "plain", "text", "env"]);
+const LITERAL = /^(?:true|false|none|null|nil|undefined|yes|no|on|off|required|optional|string|str|int|bool|boolean|any|object|redacted|hidden|secret|password|token|default|changeme|example|xxx+|\*+|\.+|-+)$/i;
+// not a value: variables, template slots, expressions, file paths, our own placeholders
+const REFERENCE = /^(?:\$|%[A-Za-z_]|\{\{|<[^>]*>$|\[[A-Z]+_\d+\]|[([{]|(?:~|\.{1,2})?\/[\w.\/-]*$|[A-Za-z]:\\|(?:process\.env|import\.meta\.env|os\.environ|os\.getenv|settings|config|conf|env|ENV|secrets|vault|self|this|cfg|params|request|req|args|options|opts)\b|[A-Za-z_$][\w$.]*[([])/;
+const nameParts_ = (n) => n.split(/[^A-Za-z0-9]+/).flatMap((p) => p.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g) || []).map((p) => p.toLowerCase());
+function secretName(name) {
+  const parts = nameParts_(name);
+  while (parts.length > 1 && SUFFIX.has(parts[parts.length - 1])) parts.pop();
+  const last = parts[parts.length - 1], prev = parts[parts.length - 2];
+  if (STRONG.has(last) || (last === "key" && KEY_OWNER.has(prev))) return "strong";
+  if (WEAK.has(last)) return "weak";
+  return null;
+}
+const looksRandom = (v) => (v.length >= 12 && /\d/.test(v) && /[A-Za-z]/.test(v)) ||
+  (v.length >= 24 && /^[A-Za-z0-9+/=_-]+$/.test(v) && /[A-Z]/.test(v) && /[a-z]/.test(v));
+const DOTTED_NAME = /^[A-Za-z_$][A-Za-z_$]*(?:\.[A-Za-z_$][\w$]*)+\.?$/; // settings.RESET_URL, a.b.c (no digits in the first part)
+function realValue(v, quoted, strength) {
+  if (v.length < 3 || LITERAL.test(v) || REFERENCE.test(v)) return false;
+  if (!quoted && DOTTED_NAME.test(v) && !/\d/.test(v)) return false;
+  if (!quoted && STOP.has(v.toLowerCase())) return false;             // "the token: was revoked"
+  if (!quoted && /^[A-Za-z_]\w*$/.test(v) && !/\d/.test(v) && secretName(v)) return false; // password = DEFAULT_PASSWORD
+  return strength === "strong" || looksRandom(v);
+}
+// KEY=value, key: value, "key": "value", key="value", ?key=value&
+// Only the name and separator are matched; the value is read after the name passes, and a hidden value is
+// skipped over. (A lookahead for the value re-scanned long runs like "a:a:a:..." and took seconds on 20 KB.)
+const ASSIGN = /(?<![\w$.-])(["']?)([A-Za-z_][\w.-]*)\1[ \t]*(?::=|=>|[:=])[ \t]*/g;
+const QUOTED = /"([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`/y;
+const BARE = /[^\s"'`]+/y;
+function secretAssignments(text) {
+  const out = [];
+  ASSIGN.lastIndex = 0;
+  for (let m; (m = ASSIGN.exec(text)); ) {
+    const strength = secretName(m[2]);
+    if (!strength) continue;
+    const at = ASSIGN.lastIndex;
+    QUOTED.lastIndex = at;
+    const q = QUOTED.exec(text);
+    BARE.lastIndex = at;
+    const b = q ? null : BARE.exec(text);
+    if (!q && !b) continue;
+    let v = q ? (q[1] ?? q[2] ?? q[3]) : b[0];
+    if (!q) {
+      if ("?&".includes(text[m.index - 1] || "")) v = v.split(/[&#]/)[0]; // URL query
+      v = v.split(/[,;&](?=[\w.-]+=)/)[0];                                // pass=foo,fstype=ext4
+      ASSIGN.lastIndex = at + v.length; // never re-read a value ("key=key=key=..." was quadratic)
+      // code, not a value: "password = user", "{ password: user }", "login(user, password)"
+      if (/^[A-Za-z_]+$/.test(v.replace(/[,;)\]}>]+$/, "")) && (/\s=\s*$/.test(m[0]) || /[,;)\]}]$/.test(v))) continue;
+      v = v.replace(/[,;)\]}>]+$/, "");
+      if (v.endsWith(":")) continue;                                       // "pass: default: ..." (a key, not a value)
+    }
+    v = v.trim();
+    if (q) ASSIGN.lastIndex = at + q[0].length;
+    if (realValue(v, !!q, strength)) out.push({ text: v, type: "SECRET" });
+  }
+  return out;
+}
+const GENERIC_USER = new Set(["admin", "administrator", "root", "user", "username", "users", "guest", "test", "postgres", "mysql",
+  "redis", "mongo", "sa", "ubuntu", "ec2-user", "centos", "debian", "git", "www-data", "nobody", "deploy", "runner", "shared",
+  "public", "default", "all users", "you", "your", "yourname", "your-name", "your_name", "name", "me", "xxx", "app", "service"]);
+const realUser = (u) => u.length >= 2 && !GENERIC_USER.has(u.toLowerCase()) && !REFERENCE.test(u) && !LITERAL.test(u);
+// Hostnames that are clearly private: a label such as "internal", "corp", "prod", or an internal suffix.
+const INTERNAL_LABEL = /^(?:internal|intranet|intra|corp|local|lan|priv|private|prod|production|staging|stage|stg|dev|qa|uat|vpn|svc|cluster|consul)$/i;
+const PUBLIC_TLD = /^(?:com|net|org|io|co|dev|app|ai|cloud|tech|biz|info|me|us|uk|de|jp|tw|cn|hk|sg|au|ca|fr|nl|ch|se|no|fi|dk|eu|in|kr|br|es|it|xyz|site|online|gov|edu|int|mil|ru|pl|be|at|ie|nz|il)$/i;
+const HOST = /(?<![\w.@-])(?<![^/]\/)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}(?![\w-]|\.\w)/gi;
+const IPV4 = /(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w]|\.\d)/g;
+const IPV6 = /(?<![\w:])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?)(?![\w:])/gi;
+const PUBLIC_IP = new Set(["0.0.0.0", "8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "9.9.9.9"]);
+const PUBLIC_HOST = /^(?:localhost|host|hostname|server|remote|github\.com|gitlab\.com|bitbucket\.org|(?:[\w-]+\.)*example(?:\.(?:com|org|net))?|[\w.-]+\.(?:test|invalid|example))$/i;
+function hostSpans(text) {
+  const out = [];
+  for (const m of text.matchAll(HOST)) {
+    const labels = m[0].split("."), tld = labels.at(-1);
+    // the marker must be a subdomain label (web.dev and protobuf.dev are public sites), or a private suffix
+    const marked = labels.slice(0, -1).some((l) => INTERNAL_LABEL.test(l)) || /^(?:internal|local|lan|corp|intranet|home)$/i.test(tld);
+    if (!marked || PUBLIC_HOST.test(m[0])) continue;
+    const before = text.slice(Math.max(0, m.index - 2), m.index), after = text.slice(m.index + m[0].length, m.index + m[0].length + 2);
+    const hostContext = before === "//" || before.endsWith("@") || /^:\d/.test(after);
+    if ((PUBLIC_TLD.test(tld) && labels.slice(0, -1).some((l) => INTERNAL_LABEL.test(l))) || hostContext)
+      out.push({ text: m[0], type: "HOST" });
+  }
+  for (const m of text.matchAll(IPV4))
+    if (!/^(?:127|255)\./.test(m[0]) && !PUBLIC_IP.has(m[0])) out.push({ text: m[0], type: "HOST" });
+  for (const m of text.matchAll(IPV6))
+    if (m[0].replace(/[:0]/g, "").length >= 3 && /[a-f]|:.*:.*:/i.test(m[0])) out.push({ text: m[0], type: "HOST" });
+  // scheme://user:password@host
+  for (const m of text.matchAll(/\b[a-z][a-z0-9+.-]{1,20}:\/\/([^\s:/@'"`]+)(?::([^\s@/'"`]+))?@([^\s/:?#'"`,;]+)/gi)) {
+    if (realUser(m[1])) out.push({ text: m[1], type: "USER" });
+    if (m[2] && realValue(m[2], true, "strong")) out.push({ text: m[2], type: "SECRET" });
+    if (!PUBLIC_HOST.test(m[3]) && !/^127\./.test(m[3])) out.push({ text: m[3], type: "HOST" });
+  }
+  // ssh deploy@prod-db, scp file james@10.0.0.4:/tmp
+  for (const line of text.match(/\b(?:ssh|scp|sftp|rsync|mosh)\b[^\n]*/g) || [])
+    for (const m of line.matchAll(/(?<![\w.-])([A-Za-z_][\w.-]*)@([A-Za-z0-9][\w.-]*[A-Za-z0-9])/g)) {
+      if (realUser(m[1])) out.push({ text: m[1], type: "USER" });
+      if (!PUBLIC_HOST.test(m[2]) && !/^127\./.test(m[2])) out.push({ text: m[2], type: "HOST" });
+    }
+  return out;
+}
+// /Users/<name>/, /home/<name>/, C:\Users\<name>\: the account name is usually the person's name.
+const PATH_USER = /(?:\/(?:Users|home)\/|\b[A-Za-z]:\\{1,2}Users\\{1,2}|\\{1,2}Users\\{1,2})([^/\\\s"'`:*?<>|]+)/g;
+function pathUsers(text) {
+  return [...text.matchAll(PATH_USER)].map((m) => m[1]).filter(realUser).map((u) => ({ text: u, type: "USER" }));
+}
 
 export function ruleSpans(text) {
   const out = [];
-  for (const [type, re] of RULES) {
+  for (const [type, re, keep] of RULES) {
     re.lastIndex = 0;
     for (const m of text.matchAll(re)) {
-      const t = m[0].trim();
-      if (t.length >= 3) out.push({ text: t, type, by: "rule" });
+      const t = (m.groups?.v ?? m[0]).trim();
+      if (t.length < 3 || (keep && !keep(t))) continue;
+      if (type === "SECRET") {
+        // "token = None", "SECRET=$FROM_VAULT", "the token: was revoked", 'PIN 4321",' in quoted prose
+        const v = t.includes("\n") ? t : t.replace(/[.,;:"'”’)\]}]+$/, "").replace(/^["'“‘]+/, "");
+        if (!realValue(v, false, "strong") || STOP.has(v.toLowerCase()) || (/^[A-Za-z_]\w*$/.test(v) && !/\d/.test(v) && secretName(v))) continue;
+        if (/^[A-Za-z_]+$/.test(v) && /\s=\s/.test(m[0])) continue; // code: "self.password = user"
+        out.push({ text: v, type, by: "rule" });
+        continue;
+      }
+      out.push({ text: t, type, by: "rule" });
     }
   }
+  for (const s of [...secretAssignments(text), ...hostSpans(text), ...pathUsers(text)])
+    if (s.text.length >= 2) out.push({ ...s, by: "rule" });
   return out;
 }
 
@@ -123,7 +294,10 @@ const COMMON_WORDS = new Set(("Division Department Dept Resources Human Team Gro
   "Customer Client Patient Building Floor Room Suite Street Road Avenue North South East West New Inc Ltd LLC Corp Co Company " +
   "Corporation Account Number Insurance Member Date Time Phone Email Address Name National Medical Record Corporate Travel " +
   "Card System Access Confidential Registered Birth Mobile Salary Adjustment Sick Leave Approval Bank Branch Holder Username " +
-  "Temporary Password Disclosure Compensation Notice Reminder Expiry Bonus Payroll Director Assistant Regards Dear").split(" "));
+  "Temporary Password Disclosure Compensation Notice Reminder Expiry Bonus Payroll Director Assistant Regards Dear " +
+  // field labels from the rule pack ("Passport No.", "Driver's License", "Sort Code"): labels, not names
+  "Passport No Driver's Driver’s Drivers Driving License Licence Social Tax Identification Routing Sort Code Swift Wire Transfer " +
+  "Payment Payments Applicant Visa Residence Permit Error Traceback File Line Key Token Secret Private Public Bearer Authorization").split(" "));
 const COMMON_CAPS = new Set(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
   "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
   "MRI", "CEO", "CFO", "CTO", "HR", "Senior Analyst", "Performance", "Insurance", "Thank", "Thanks"]);
@@ -315,7 +489,10 @@ export function rowRanges(text, pieces = []) {
   let para = true;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (ch === "\n") { push(i, para); start = i + 1; para = true; continue; }
+    if (ch === "\n") {
+      if (inside(i)) continue; // a multi-line hidden value (private key) stays on one row
+      push(i, para); start = i + 1; para = true; continue;
+    }
     if (!".?!".includes(ch) || inside(i)) continue;
     let j = i + 1;
     while (j < text.length && `"'”’)]`.includes(text[j])) j++;
@@ -408,7 +585,7 @@ export function wordDiff(a, b, maxWords = 1500) {
 const KIND_NAME = { PERSON: ["name", "names"], ORG: ["organisation", "organisations"], EMAIL: ["email", "emails"],
   PHONE: ["phone number", "phone numbers"], MONEY: ["amount", "amounts"], ACCOUNT: ["account or card detail", "account or card details"],
   ID: ["ID number", "ID numbers"], ADDRESS: ["address", "addresses"], DOB: ["date of birth", "dates of birth"],
-  SECRET: ["password or code", "passwords or codes"], HIDDEN: ["hidden item", "hidden items"], CUSTOM: ["word from your rules", "words from your rules"] };
+  SECRET: ["password or code", "passwords or codes"], USER: ["username", "usernames"], HOST: ["server address", "server addresses"], HIDDEN: ["hidden item", "hidden items"], CUSTOM: ["word from your rules", "words from your rules"] };
 export function describeDropped(dropped) {
   const counts = {};
   for (const ph of dropped) {

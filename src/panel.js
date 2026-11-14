@@ -786,7 +786,7 @@ $("copyprev").addEventListener("click", async () => {
 // Choices: an automatic placeholder (this text only), one of your words, or a word you type.
 // "Remember" adds the word to Your rules; otherwise it applies to this text only.
 let menuWord = "";
-const NEW_TYPES = ["PERSON", "ORG", "ADDRESS", "ID", "MONEY", "ACCOUNT", "PHONE", "EMAIL", "HIDDEN"];
+const NEW_TYPES = ["PERSON", "ORG", "ADDRESS", "ID", "MONEY", "ACCOUNT", "PHONE", "EMAIL", "SECRET", "HOST", "HIDDEN"];
 // choice: { same: original value } | { type } | { label } (one of your words, or a typed one)
 function hideAs(choice) {
   const w = menuWord;
