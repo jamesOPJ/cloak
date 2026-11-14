@@ -295,3 +295,5 @@ body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 .menuchoices button.ph small { color: var(--navy-ink); }
 /* the word the hide menu is about, kept visible while the menu is open */
 ::highlight(cloak-pending) { background-color: #f6c453; color: #1b2233; }
+/* a primary button inside a choice row keeps its filled look (it was white text on a transparent background) */
+.menuchoices button.primary { background: var(--navy); color: var(--navy-ink); border-color: var(--navy); font-weight: 600; }

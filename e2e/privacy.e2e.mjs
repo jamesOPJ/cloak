@@ -88,6 +88,36 @@ try {
   // Check what is ON SCREEN, not just the hidden flag (a CSS display rule once kept "hidden" menus visible).
   const visible = (id) => page.evaluate((i) => document.getElementById(i).checkVisibility(), id);
   const hiddenButShown = () => page.evaluate(() => [...document.querySelectorAll("[hidden]")].filter((e) => e.checkVisibility()).map((e) => e.id || e.className));
+  // Every visible button / chip must be readable: text vs. its real (composited) background >= 3:1.
+  // Two "white on white" buttons slipped through before (label chips, then "Keep hidden").
+  const checkContrast = async (where) => {
+    const bad = await page.evaluate(() => {
+      const cv = document.createElement("canvas"); cv.width = cv.height = 1;
+      const cx = cv.getContext("2d", { willReadFrequently: true });
+      const rgba = (c) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = "#000"; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+      const over = (t, b) => [0, 1, 2].map((i) => t[i] * t[3] + b[i] * (1 - t[3])).concat(1);
+      const bgOf = (el) => {
+        const layers = [];
+        for (let e = el; e; e = e.parentElement) {
+          const c = rgba(getComputedStyle(e).backgroundColor);
+          if (c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }
+        }
+        let base = [255, 255, 255, 1];
+        for (let i = layers.length - 1; i >= 0; i--) base = over(layers[i], base);
+        return base;
+      };
+      const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+      const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+      const out = [];
+      for (const el of document.querySelectorAll("button, .ph, summary, select, .pill span, .drow .dt, #rows .pv")) {
+        if (!el.checkVisibility() || !el.textContent.trim()) continue;
+        const bg = bgOf(el), r = ratio(over(rgba(getComputedStyle(el).color), bg), bg);
+        if (r < (el.disabled ? 1.5 : 3)) out.push(`${el.id || el.className || el.tagName} "${el.textContent.trim().slice(0, 18)}" ${r.toFixed(2)}:1`);
+      }
+      return out;
+    });
+    bad.length ? fail(`${where}: hard to read: ${bad.slice(0, 6).join(" | ")}`) : pass(`${where}: every visible button and chip is readable (>= 3:1)`);
+  };
   const checkHiddenInvariant = async (where) => {
     const bad = await hiddenButShown();
     bad.length ? fail(`${where}: marked hidden but still on screen: ${bad.join(", ")}`) : pass(`${where}: everything marked hidden is off screen`);
@@ -98,6 +128,7 @@ try {
   const pill = await page.$eval("#device", (e) => e.textContent.trim());
   pass(`device pill: "${pill}"`);
   await checkHiddenInvariant("after load");
+  await checkContrast("after load");
   const appState = () => page.evaluate(() => ({ appHidden: document.getElementById("app").hidden, inert: document.getElementById("app").inert,
     gateHidden: document.getElementById("gate").hidden, title: document.getElementById("gtitle").textContent,
     btn: document.getElementById("gbtn").hidden ? null : document.getElementById("gbtn").textContent }));
@@ -323,6 +354,7 @@ try {
   (!pv3.includes("following") && pv3.includes("Thing Z")) ? pass("selection saved as a new word (Thing Z)") : fail(`new word not applied: ${pv3.slice(0, 160)}`);
   // Same as a label already in the text, or a new label of a chosen type.
   await selectInPreview("payment"); await menuOpen();
+  await checkContrast("hide menu open");
   const sameList = await page.$$eval("#menusame button", (b) => b.map((x) => x.firstChild.textContent));
   sameList.length >= 6 ? pass(`menu offers the ${sameList.length} labels already in the text (${sameList.slice(0, 4).join(" ")} …)`) : fail(`few labels offered: ${sameList}`);
   await page.evaluate(() => [...document.querySelectorAll("#menusame button")].find((b) => b.dataset.value === "$185,000").click());
@@ -362,6 +394,7 @@ try {
   // Clicking a placeholder only shows what it hides; sending the real value needs a second, explicit click.
   const firstChip = () => page.evaluate(() => { const c = document.querySelector("#rows .pv .ph"); c.click(); return c.textContent; });
   const label = await firstChip();
+  await checkContrast("reveal popover open");
   const rv = await page.evaluate(() => ({ shown: document.getElementById("revealmenu").checkVisibility(),
     info: document.getElementById("revealinfo").textContent }));
   const stillHidden = !(await PV()).includes("Margaret");
@@ -577,6 +610,7 @@ try {
     await dp.close();
   }
   await checkHiddenInvariant("at the end");
+  await checkContrast("at the end (answer shown)");
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`);
   if (shot) { await page.screenshot({ path: shot, fullPage: true }); pass(`screenshot ${shot}`); }
 } finally {
