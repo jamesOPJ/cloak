@@ -1,0 +1,95 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
+  droppedPlaceholders, suggestions, leaks, occursIn,
+} from "../src/redact.js";
+import { SAMPLES } from "./samples.js";
+
+// What the fast on-device prompt is expected to return for each sample (names, orgs, addresses only).
+const IDEAL_NAMES = {
+  "Legal email": "PERSON: Margaret\nORG: Hollister & Vance\nPERSON: Daniel Okafor\nPERSON: Diana Reyes",
+  "HR review": "PERSON: Priya Raman\nORG: Northwind Logistics\nPERSON: Tom Becker",
+  "Support ticket": "PERSON: Luis Fernandez\nADDRESS: 2217 Maple Ave, Austin, TX 78704",
+  "Clinic admin": "PERSON: Grace Liu\nPERSON: Samuel Ortiz\nORG: Bayview Clinic\nPERSON: Kevin Liu",
+};
+
+function pipeline(text, modelRaw) {
+  const g = groundSpans(text, parseNameList(modelRaw));
+  const spans = [...ruleSpans(text), ...g.ok, ...repairNearMisses(text, g.invented)];
+  return mask(text, spans);
+}
+
+test("rules catch every fixed-format value and no names", () => {
+  for (const s of SAMPLES) {
+    const found = ruleSpans(s.text).map((x) => x.text);
+    for (const f of found) assert.ok(s.expected.some((e) => f.includes(e) || e.includes(f)), `rule false positive: ${f}`);
+  }
+  const { masked } = mask(SAMPLES[0].text, ruleSpans(SAMPLES[0].text));
+  assert.deepEqual(leaks(masked, ["$185,000", "4471-2290-118", "(415) 555-0142", "d.reyes@hollistervance.com"]), []);
+  assert.ok(masked.includes("Daniel Okafor"), "names are the on-device model's job");
+});
+
+test("rules + ideal on-device list leak nothing on all samples, and restore exactly", () => {
+  for (const s of SAMPLES) {
+    const { masked, map } = pipeline(s.text, IDEAL_NAMES[s.name]);
+    assert.deepEqual(leaks(masked, s.expected), [], s.name);
+    assert.equal(unmask(masked, map), s.text, s.name);
+  }
+});
+
+test("parseNameList: prefixes, bullets, missing prefix, 'None'", () => {
+  assert.deepEqual(parseNameList("- PERSON: Kevin Liu\n2. ORG – Bayview Clinic\nAddress: 12 Oak St\nDiana Reyes\nNone"), [
+    { text: "Kevin Liu", type: "PERSON" },
+    { text: "Bayview Clinic", type: "ORG" },
+    { text: "12 Oak St", type: "ADDRESS" },
+    { text: "Diana Reyes", type: "PERSON" },
+  ]);
+  assert.equal(guessType("Hollister & Vance"), "ORG");
+  assert.equal(guessType("2217 Maple Ave"), "ADDRESS");
+});
+
+test("model spans count only as whole words", () => {
+  assert.equal(occursIn("Also see the report", "Al"), false);
+  const g = groundSpans("Also see Al tomorrow", [{ text: "Al", type: "PERSON" }]);
+  assert.equal(g.ok.length, 1);
+  const { masked } = mask("Also see Al tomorrow", g.ok);
+  assert.equal(masked, "Also see [PERSON_1] tomorrow");
+});
+
+test("real Mac failure: 'Marvin Liu' returned for 'Kevin Liu' is repaired, not leaked", () => {
+  const s = SAMPLES[3];
+  const raw = "PERSON: Grace Liu\nPERSON: Samuel Ortiz\nORG: Bayview Clinic\nPERSON: Marvin Liu";
+  const g = groundSpans(s.text, parseNameList(raw));
+  const before = mask(s.text, [...ruleSpans(s.text), ...g.ok]);
+  assert.deepEqual(leaks(before.masked, s.expected), ["Kevin Liu"], "the failure reproduces without repair");
+  const { masked } = pipeline(s.text, raw);
+  assert.deepEqual(leaks(masked, s.expected), []);
+  assert.ok(masked.startsWith("Patient [PERSON_1]"), "'Patient' is not swallowed into the name");
+});
+
+test("an invented name with no shared word adds nothing", () => {
+  assert.deepEqual(repairNearMisses(SAMPLES[3].text, [{ text: "John Smith", type: "PERSON" }]), []);
+});
+
+test("placeholders are numbered in reading order and reused for repeats", () => {
+  const { masked, map } = mask("Ann met Bob. Bob paid Ann $5,000.", [
+    { text: "Bob", type: "PERSON" }, { text: "Ann", type: "PERSON" }, { text: "$5,000", type: "MONEY" },
+  ]);
+  assert.equal(masked, "[PERSON_1] met [PERSON_2]. [PERSON_2] paid [PERSON_1] [MONEY_1].");
+  assert.equal(map.get("[PERSON_1]"), "Ann");
+});
+
+test("restore tolerates the cloud changing placeholder formatting, and reports dropped ones", () => {
+  const map = new Map([["[PERSON_1]", "Ann Lee"], ["[MONEY_1]", "$5,000"], ["[ORG_1]", "Acme Inc"]]);
+  assert.equal(unmask("Dear [person_1], we owe PERSON_1 [ MONEY_1 ].", map), "Dear Ann Lee, we owe Ann Lee $5,000.");
+  assert.equal(unmask("Keep [PERSON_9] as is", map), "Keep [PERSON_9] as is");
+  assert.deepEqual(droppedPlaceholders("Dear [PERSON_1], about [MONEY_1].", map), ["[ORG_1]"]);
+});
+
+test("suggestions flag a visible name but not month names or titles", () => {
+  const masked = "Patient [PERSON_1] saw Dr. [PERSON_2]. Please call her husband Kevin Liu on Monday March 3. Senior Analyst review.";
+  const sug = suggestions(masked);
+  assert.ok(sug.includes("Kevin Liu"));
+  assert.ok(!sug.some((x) => /Monday|March|Senior Analyst/.test(x)), JSON.stringify(sug));
+});
