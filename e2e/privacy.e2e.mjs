@@ -281,12 +281,12 @@ try {
   await page.keyboard.press("Escape");
   !(await visible("hidemenu")) ? pass("Esc closes the menu (off screen)") : fail("Esc did not close the menu on screen");
   await selectInPreview("March 3"); await menuOpen();
-  await page.evaluate(() => document.querySelector("#menuchoices button[data-auto]").click());
+  await page.evaluate(() => document.querySelector("#menutypes button.guess").click());
   await settle();
   !(await PV()).includes("March 3") ? pass("'Hide it' hides the selection") : fail("selection not hidden");
   await selectInPreview("settlement"); await menuOpen();
   if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-menu.png"), clip: { x: 0, y: 0, width: 420, height: 900 } });
-  await page.evaluate(() => [...document.querySelectorAll("#menuchoices button")].find((b) => b.textContent === "Project X").click());
+  await page.evaluate(() => [...document.querySelectorAll("#menuwords button")].find((b) => b.textContent === "Project X").click());
   await settle();
   const pv2 = await PV();
   (!pv2.includes("settlement") && /Project X/.test(pv2)) ? pass("selection added to an existing word (Project X)") : fail(`existing word not applied: ${pv2.slice(0, 160)}`);
@@ -295,6 +295,20 @@ try {
   await settle();
   const pv3 = await PV();
   (!pv3.includes("following") && pv3.includes("Thing Z")) ? pass("selection saved as a new word (Thing Z)") : fail(`new word not applied: ${pv3.slice(0, 160)}`);
+  // Same as a label already in the text, or a new label of a chosen type.
+  await selectInPreview("payment"); await menuOpen();
+  const sameList = await page.$$eval("#menusame button", (b) => b.map((x) => x.firstChild.textContent));
+  sameList.length >= 6 ? pass(`menu offers the ${sameList.length} labels already in the text (${sameList.slice(0, 4).join(" ")} …)`) : fail(`few labels offered: ${sameList}`);
+  await page.evaluate(() => [...document.querySelectorAll("#menusame button")].find((b) => b.dataset.value === "$185,000").click());
+  await settle();
+  const pv5 = await PV();
+  (!pv5.includes("payment") && /\[MONEY_1\] reaches/.test(pv5)) ? pass("'payment' now shares [MONEY_1] with $185,000") : fail(`same-as failed: ${pv5.slice(0, 200)}`);
+  await selectInPreview("account"); await menuOpen();
+  await page.evaluate(() => document.querySelector('#menutypes button[data-type="ID"]').click());
+  await settle();
+  const pv6 = await PV();
+  (!/\baccount\b/.test(pv6) && /\[ID_\d+\] \[ACCOUNT_1\]/.test(pv6)) ? pass("'account' hidden as a new [ID_n] label of the chosen type") : fail(`typed label failed: ${pv6.slice(0, 200)}`);
+
   // "Use" with an empty box explains itself; with "Remember" off the word applies to this text only.
   const rulesBefore = await page.$eval("#rulesbtn", (e) => e.textContent);
   await selectInPreview("accept"); await menuOpen();

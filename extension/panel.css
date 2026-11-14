@@ -284,3 +284,12 @@ body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
   .drow > .dt.r { grid-column: 2; grid-row: 2; border-top: 1px dashed var(--line); }
 }
 .dtable { position: relative; } /* row.offsetTop is measured from the table, for change navigation */
+.menu { width: 340px; }
+.menuchoices.same { max-height: 132px; overflow-y: auto; }
+.menuchoices button.ph { cursor: pointer; }
+.menuchoices button.ph small { font-weight: 400; opacity: .85; margin-left: 4px; font-family: -apple-system, system-ui, sans-serif; }
+.menuchoices button.type { font: 600 11.5px/1.7 var(--mono); }
+.menuchoices button.type.guess { background: var(--navy); color: var(--navy-ink); }
+/* labels already in the text look like the placeholder chips in the preview (navy, light text) */
+.menuchoices button.ph { background: var(--navy); color: var(--navy-ink); border-color: var(--navy); font: 600 11.5px/1.7 var(--mono); }
+.menuchoices button.ph small { color: var(--navy-ink); }

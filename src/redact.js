@@ -217,8 +217,12 @@ export function mask(text, spans) {
   const noRestore = new Set(); // user words whose real value must not be put back
   const phOfValue = new Map();
   const counters = {};
+  // `sameAs`: the user said this text is the same thing as an already hidden value ("Kev" = "Kevin Liu"),
+  // so it gets that value's placeholder, and restoring gives the full value.
+  const targetOf = (s) => (s.sameAs ? uniq.find((u) => u.text === s.sameAs && !u.sameAs) : null);
   let masked = "", last = 0;
-  for (const [a, b, s] of taken) {
+  for (const [a, b, s0] of taken) {
+    const s = targetOf(s0) || s0;
     const key = (s.label ? "L:" + s.label : "T:" + s.type) + "\u0000" + s.text;
     let ph = phOfValue.get(key);
     if (!ph) {

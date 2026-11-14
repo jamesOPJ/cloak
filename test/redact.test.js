@@ -293,3 +293,15 @@ test("alignRows: same sentences line up, changed ones pair, extra ones get an em
   const gone = alignRows("One. Two. Three.", "One. Three.");
   assert.deepEqual(gone.map((r) => r.kind), ["same", "del", "same"]);
 });
+
+test("sameAs: a nickname takes the placeholder of the value it stands for, and restores to the full value", () => {
+  const spans = [{ text: "Kevin Liu", type: "PERSON" }, { text: "Kev", type: "PERSON", sameAs: "Kevin Liu" }];
+  const a = mask("Kevin Liu called. Later Kev emailed.", spans);
+  assert.equal(a.masked, "[PERSON_1] called. Later [PERSON_1] emailed.");
+  assert.equal(a.map.get("[PERSON_1]"), "Kevin Liu");
+  const b = mask("Kev said hi. Kevin Liu left.", spans); // the alias appears first
+  assert.equal(b.masked, "[PERSON_1] said hi. [PERSON_1] left.");
+  assert.equal(unmask("Thanks [PERSON_1]", b.map), "Thanks Kevin Liu");
+  const c = mask("Kev said hi.", [{ text: "Kev", type: "PERSON", sameAs: "Nobody" }]); // target gone: still hidden
+  assert.equal(c.masked, "[PERSON_1] said hi.");
+});

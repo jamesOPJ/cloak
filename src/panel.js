@@ -786,45 +786,56 @@ $("copyprev").addEventListener("click", async () => {
 // Choices: an automatic placeholder (this text only), one of your words, or a word you type.
 // "Remember" adds the word to Your rules; otherwise it applies to this text only.
 let menuWord = "";
-function hideAs(label) {
+const NEW_TYPES = ["PERSON", "ORG", "ADDRESS", "ID", "MONEY", "ACCOUNT", "PHONE", "EMAIL", "HIDDEN"];
+// choice: { same: original value } | { type } | { label } (one of your words, or a typed one)
+function hideAs(choice) {
   const w = menuWord;
   if (!w) return;
   const remember = $("menuremember").checked;
   closeMenu();
-  if (!label) {
-    S.user.push({ text: w, type: userType(w), by: "you" });
+  if (choice.same) {
+    const target = allSpans().find((x) => x.text === choice.same && !x.sameAs);
+    S.user.push({ text: w, type: target?.type || userType(w), sameAs: choice.same, by: "you" });
+  } else if (choice.type) {
+    S.user.push({ text: w, type: choice.type, by: "you" });
   } else if (remember) {
-    let g = S.groups.find((x) => x.replace.trim() === label);
-    if (!g) { g = { replace: label, words: [], restore: true }; S.groups.push(g); }
+    let g = S.groups.find((x) => x.replace.trim() === choice.label);
+    if (!g) { g = { replace: choice.label, words: [], restore: true }; S.groups.push(g); }
     if (!g.words.some((x) => x.toLowerCase() === w.toLowerCase())) g.words.push(w);
     saveRules();
     renderRules();
   } else {
-    S.user.push({ text: w, type: "CUSTOM", label, restore: true, by: "you" });
+    S.user.push({ text: w, type: "CUSTOM", label: choice.label, restore: true, by: "you" });
   }
   onInputChange();
 }
 function openMenu(word, rect) {
   menuWord = word.trim();
   if (!menuWord) return;
+  closeReveal();
   const menu = $("hidemenu");
   $("menutitle").replaceChildren("Hide ", el("b", {}, `“${menuWord.length > 32 ? menuWord.slice(0, 31) + "…" : menuWord}”`));
-  const type = userType(menuWord);
-  const labels = [...new Set([...validGroups(S.groups).map((g) => g.replace),
-    ...S.user.filter((u) => u.label).map((u) => u.label)])];
-  $("menuchoices").replaceChildren(
-    el("button", { class: "auto", dataset: { auto: "1" }, title: "Cloak numbers it automatically. Applies to this text only.",
-      onclick: () => hideAs(null) }, `[${type}_#]`),
-    ...labels.map((l) => el("button", { title: `Show it to the cloud as “${l}”`, onclick: () => hideAs(l) }, l)));
+  // labels already used in the text, in reading order, with the real value (shown only here, on this computer)
+  const same = [...S.map.entries()].filter(([ph]) => isTypePh(ph));
+  $("sameblock").hidden = !same.length;
+  $("menusame").replaceChildren(...same.map(([ph, value]) => el("button", { class: "ph", dataset: { value },
+    title: `Treat “${menuWord}” as the same as “${value}” (${ph}). This text only.`,
+    onclick: () => hideAs({ same: value }) }, ph, el("small", {}, value.length > 18 ? value.slice(0, 17) + "…" : value))));
+  const guess = userType(menuWord);
+  $("menutypes").replaceChildren(...NEW_TYPES.map((t) => el("button", { class: `type${t === guess ? " guess" : ""}`, dataset: { type: t },
+    title: t === guess ? "Best guess for this text. A new numbered label, this text only." : "A new numbered label, this text only.",
+    onclick: () => hideAs({ type: t }) }, `[${t}]`)));
+  const labels = [...new Set([...validGroups(S.groups).map((g) => g.replace), ...S.user.filter((x) => x.label).map((x) => x.label)])];
+  $("wordsblock").hidden = !labels.length;
+  $("menuwords").replaceChildren(...labels.map((l) => el("button", { title: `Show it to the cloud as “${l}”`, onclick: () => hideAs({ label: l }) }, l)));
   $("menunew").value = "";
   $("menuerr").hidden = true;
   menu.hidden = false;
-  const w = menu.offsetWidth || 300;
-  menu.style.left = `${Math.max(8, Math.min(rect.left + scrollX, innerWidth - w - 8))}px`;
+  const mw = menu.offsetWidth || 340;
+  menu.style.left = `${Math.max(8, Math.min(rect.left + scrollX, innerWidth - mw - 8))}px`;
   menu.style.top = `${rect.bottom + scrollY + 6}px`;
   $("menunew").focus();
 }
-// Closing also clears the text selection, so the same selection can't immediately reopen the menu.
 function closeMenu() {
   if ($("hidemenu").hidden) return;
   $("hidemenu").hidden = true;
@@ -864,7 +875,7 @@ const useOwnWord = () => {
     : v.toLowerCase() === menuWord.toLowerCase() ? "Pick a different word than the one you're hiding."
     : "";
   if (err) { $("menuerr").textContent = err; $("menuerr").hidden = false; $("menunew").focus(); return; }
-  hideAs(v);
+  hideAs({ label: v });
 };
 $("menuadd").addEventListener("click", useOwnWord);
 $("menunew").addEventListener("keydown", (e) => { if (e.key === "Enter") useOwnWord(); });

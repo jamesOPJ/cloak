@@ -140,15 +140,19 @@
 <div id="hidemenu" class="menu" hidden role="dialog" aria-label="Hide selected text">
   <div class="menuhead"><div class="menutitle" id="menutitle"></div>
     <button id="menuclose" class="iconbtn" aria-label="Close" title="Close (Esc)">×</button></div>
-  <div class="fine">The cloud will see:</div>
-  <div id="menuchoices" class="menuchoices"></div>
+  <div id="sameblock"><div class="fine">Same as a label already in your text:</div>
+    <div id="menusame" class="menuchoices same"></div></div>
+  <div class="fine">A new label:</div>
+  <div id="menutypes" class="menuchoices"></div>
+  <div id="wordsblock"><div class="fine">One of your words:</div>
+    <div id="menuwords" class="menuchoices"></div></div>
   <label class="fine" for="menunew">Or type your own word:</label>
   <div class="menunew">
     <input id="menunew" type="text" placeholder="e.g. Client B" autocomplete="off">
     <button id="menuadd" class="primary small">Use</button>
   </div>
   <p id="menuerr" class="fine warn" hidden></p>
-  <label class="remember fine"><input type="checkbox" id="menuremember" checked> Remember for next time (adds it to Your rules)</label>
+  <label class="remember fine"><input type="checkbox" id="menuremember" checked> Remember your word for next time (adds it to Your rules)</label>
 </div>
 </div>
 <script type="module" src="panel.js"></script>
