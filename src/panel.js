@@ -2,7 +2,7 @@ import * as AI from "./ai.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
-  alignedRows, rowRanges,
+  alignedRows, rowRanges, nameParts,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -417,7 +417,9 @@ async function runNames() {
           fixes.push({ from: inv.text, to: a.text });
         }
       }
-      nameCache.set(part, { ok: g.ok.map((x) => ({ ...x, by: "model" })), repaired, fixes, ms: r.ms });
+      const found = [...g.ok.map((x) => ({ ...x, by: "model" })), ...repaired];
+      // "Yi-Wen Chen" found -> also hide "Yi-Wen" where it appears alone ("Dear Yi-Wen,")
+      nameCache.set(part, { ok: [...found.filter((x) => x.by === "model"), ...nameParts(part, found)], repaired, fixes, ms: r.ms });
       if (nameCache.size > 30) nameCache.delete(nameCache.keys().next().value);
       S.warm = true;
       if (seq !== S.seq) return; // input changed; the newer check reuses this cached result

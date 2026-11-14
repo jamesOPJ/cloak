@@ -3,20 +3,36 @@
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB", "HIDDEN"];
+export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB", "SECRET", "HIDDEN"];
 // "CUSTOM" spans come from the user's own rules and carry their replacement word in `label`.
 
 // Fixed-format detectors: cheap, deterministic, never leave the device.
+// LABEL(...) matches "Password: x", "**Password:** x", "Password - x", "CVV 731": markdown bold/italics
+// between the label and the value broke the first version of these rules on a real letter.
+const LABEL = (words) => `(?<=\\b(?:${words})\\.?\\s*(?:\\*\\*|__|\\*|_)?\\s*[:#\\-–]?\\s*(?:\\*\\*|__|\\*|_)?\\s*)`;
+const MONTH = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?";
 const RULES = [
   ["EMAIL", /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g],
   ["PHONE", /(?:\+?\d{1,2}[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g],
+  // international numbers always start with "+": +886 938-271-604, +44 20 7946 0958
+  ["PHONE", /\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s.-]\d{2,4}){1,4}\b/g],
+  ["PHONE", new RegExp(LABEL("Mobile|Mob|Phone|Tel|Telephone|Cell|Fax|Ext|Extension") + "\\+?\\d(?:[\\d().-]|\\s(?=[\\d(]))*\\d", "gi")],
   ["MONEY", /[$€£]\s?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:k|K|m|M|million|billion))?|\b\d+(?:\.\d+)?\s?(?:USD|EUR|GBP)\b/g],
   ["ACCOUNT", /\b\d{4}[- ]\d{4}[- ]\d{3,4}(?:[- ]\d{1,4})?\b|\b\d{12,19}\b/g],
   ["ACCOUNT", /(?<=\b(?:ending(?: in)?|ends in|last four(?: digits)?)\s+)\d{4}\b/gi],
+  ["ACCOUNT", new RegExp(LABEL("Expiry|Expires|Exp|Expiration(?: Date)?|Valid Thru|Valid Through") + "\\d{1,2}\\s?\\/\\s?\\d{2,4}", "gi")],
+  // credentials: the value right after the label, including `backticked` values
+  ["SECRET", new RegExp(LABEL("(?:Temporary |Temp |One-time |New )?(?:Password|Passcode|Passphrase|PIN|CVV2?|CVC|Security Code|API Key|Secret(?: Key)?|Access (?:Token|Code)|Token|OTP)") + "(?:`[^`\\n]+`|[^\\s`]+)", "gi")],
   ["ID", /\b[A-Z]{1,4}-\d{3,}(?:-\d+)*\b|\b[A-Z]{2,4}-\d{3}-\d{3,}\b/g],
   ["ID", /(?<=\b(?:MRN|SSN|ID|No\.|number|#)\s*:?\s*)[A-Z0-9][A-Z0-9-]{3,}\b/g],
+  ["ID", new RegExp(LABEL("National ID(?: No| Number)?|ID (?:No|Number|Card)|Passport(?: No| Number)?|SSN|Social Security(?: No| Number)?|" +
+    "Employee ID|Staff ID|Member(?:ship)? (?:No|ID|Number)|Policy (?:No|Number)|Account (?:No|Number)|Acct(?: No)?|" +
+    "(?:Medical )?Record (?:No|Number)|MRN|Ref(?:erence)? (?:No|Number)|Case (?:No|Number)|Invoice (?:No|Number)|" +
+    "Order (?:No|Number)|Contract (?:No|Number)|Tax ID|VAT (?:No|Number)|License (?:No|Number)|Username|User ?name|User ID|Login") +
+    "[A-Za-z0-9][\\w.@-]{2,}[A-Za-z0-9]", "gi")],
   ["ADDRESS", /\b\d{1,5}\s+(?:[A-Z][a-z]+\s){1,3}(?:Ave|Avenue|St|Street|Rd|Road|Blvd|Lane|Ln|Dr|Drive|Way|Court|Ct)\b\.?(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)*)?(?:,\s*[A-Z]{2}\s+\d{5})?/g],
-  ["DOB", /(?<=\b(?:DOB|born|date of birth)\s*:?\s*)\d{1,2}\/\d{1,2}\/\d{2,4}\b/gi],
+  ["DOB", new RegExp(LABEL("DOB|D\\.O\\.B|Date of Birth|Birth ?Date|Birthday|Born(?: on)?") +
+    `(?:${MONTH}\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+${MONTH}\\s+\\d{4}|\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})`, "gi")],
 ];
 
 export function ruleSpans(text) {
@@ -96,7 +112,9 @@ const COMMON_WORDS = new Set(("Division Department Dept Resources Human Team Gro
   "Update Notice Subject Re Fwd Sincerely Staff Employee Supplier Vendor Service Services Support Sales Marketing Finance " +
   "Accounting Legal Operations Engineering Production Quality Logistics Procurement Payroll Benefits Training Safety Security " +
   "Customer Client Patient Building Floor Room Suite Street Road Avenue North South East West New Inc Ltd LLC Corp Co Company " +
-  "Corporation Account Number Insurance Member Date Time Phone Email Address Name").split(" "));
+  "Corporation Account Number Insurance Member Date Time Phone Email Address Name National Medical Record Corporate Travel " +
+  "Card System Access Confidential Registered Birth Mobile Salary Adjustment Sick Leave Approval Bank Branch Holder Username " +
+  "Temporary Password Disclosure Compensation Notice Reminder Expiry Bonus Payroll Director Assistant Regards Dear").split(" "));
 const COMMON_CAPS = new Set(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
   "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
   "MRI", "CEO", "CFO", "CTO", "HR", "Senior Analyst", "Performance", "Insurance", "Thank", "Thanks"]);
@@ -122,6 +140,22 @@ export function repairNearMisses(text, invented) {
   return out;
 }
 
+
+// A found full name also hides its parts where they appear alone: "Yi-Wen Chen" -> "Dear Yi-Wen," (seen leak on
+// a real Mac). Parts shorter than 3 letters, titles and common words are skipped.
+export function nameParts(text, spans) {
+  const out = [];
+  for (const s of spans) {
+    if (s.type !== "PERSON") continue;
+    for (const w of s.text.split(/[\s,]+/)) {
+      const t = w.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, "");
+      if (t.length < 3 || !/^[A-Z]/.test(t) || NOT_NAME.has(t) || COMMON_WORDS.has(t) || COMMON_CAPS.has(t)) continue;
+      if (t === s.text || !occursIn(text, t) || out.some((o) => o.text === t)) continue;
+      out.push({ text: t, type: "PERSON", by: s.by || "model" });
+    }
+  }
+  return out;
+}
 
 // User-defined rules: each group maps several words to one replacement word chosen by the user.
 // Matching is case-insensitive and whole-word; the cloud sees the replacement word itself.
@@ -216,7 +250,8 @@ export function droppedPlaceholders(reply, map) {
 export function suggestions(masked) {
   const out = new Set();
   const words = [...masked.matchAll(new RegExp(`\\b${CAP}\\b`, "g"))];
-  const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w) && !COMMON_WORDS.has(w);
+  // ALL-CAPS words are headings ("ADDRESSEE ONLY"), not names
+  const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w) && !COMMON_WORDS.has(w) && !/^[A-Z][A-Z'’-]+$/.test(w);
   for (let k = 0; k + 1 < words.length; k++) {
     const a = words[k], b = words[k + 1];
     const gap = masked.slice(a.index + a[0].length, b.index);
@@ -258,7 +293,7 @@ export function userType(t) {
 // Rows break at newlines and at sentence ends, never inside a hidden value, so the original and the cloud
 // version can be shown side by side one sentence per row: long texts never drift out of alignment.
 const ABBR = new Set(("Dr Mr Mrs Ms Mx Prof St Ave Rd Blvd Inc Ltd Co Corp Jr Sr No vs etc Ext Dept Fig Jan Feb Mar Apr " +
-  "Jun Jul Aug Sep Sept Oct Nov Dec Mon Tue Wed Thu Fri Sat Sun approx est").split(" "));
+  "Jun Jul Aug Sep Sept Oct Nov Dec Mon Tue Wed Thu Fri Sat Sun approx est Approx Ref Exp exp Sec Dist Fl Bldg Tel Ph Attn Encl").split(" "));
 export function rowRanges(text, pieces = []) {
   const inside = (i) => pieces.some(([a, b]) => i > a && i < b);
   const rows = [];
@@ -277,6 +312,9 @@ export function rowRanges(text, pieces = []) {
     if (ch === ".") {
       const word = (text.slice(start, i).match(/([A-Za-z]+)$/) || [])[1] || "";
       if (ABBR.has(word) || word.length === 1) continue; // "Dr. Ortiz", "J. Smith"
+      // list numbers at the start of a line: "1. Salary", "**2. Sick Leave**"
+      const lineStart = text.lastIndexOf("\n", i) + 1;
+      if (/^[\s*_#>-]*\d{1,3}$/.test(text.slice(lineStart, i))) continue;
     }
     push(k, para); // trailing spaces stay with the sentence, so rows concatenate back to the text
     start = k; para = false; i = k - 1;

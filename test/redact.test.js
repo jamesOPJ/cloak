@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
-  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows,
+  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -14,12 +14,15 @@ const IDEAL_NAMES = {
   "Clinic admin": "PERSON: Grace Liu\nPERSON: Samuel Ortiz\nORG: Bayview Clinic\nPERSON: Kevin Liu",
   // Real Gemini Nano output seen on a Mac (11-14): it copied "TYPE" from the prompt and joined items with "|".
   "Purchasing email": "TYPE: PERSON, Zhihao\nTYPE: ORG, Chengguang Semiconductor\nTYPE: ORG, HR Division\nTYPE: ADDRESS, Ext. 2216 | zhihao.lin@hengyuan.example\nTYPE: PERSON, Mei Chen\nTYPE: ORG, Hengyuan Electronics",
+  // What Nano found in the user's run (it found full names but not "Dear Yi-Wen,").
+  "HR letter": "ORG: Hengyuan Technology Co., Ltd\nPERSON: Yi-Wen Chen\nADDRESS: 4F, No. 6, Lane 188, Sec. 1, Wenhua Rd., Banqiao Dist., New Taipei City\n" +
+    "ORG: Shuguang Commercial Bank, Banqiao Branch\nPERSON: Chen, Yi-Wen\nORG: Taipei Heng-An Hospital\nORG: Chengguang Semiconductor\nPERSON: Chih-Hao Lin",
 };
 
 function pipeline(text, modelRaw) {
   const g = groundSpans(text, parseNameList(modelRaw));
   const spans = [...ruleSpans(text), ...g.ok, ...repairNearMisses(text, g.invented)];
-  return mask(text, spans);
+  return mask(text, [...spans, ...nameParts(text, spans)]);
 }
 
 test("rules catch every fixed-format value and no names", () => {
@@ -179,8 +182,8 @@ test("rows: one per sentence and per line; abbreviations and initials do not spl
 
 test("rows never cut through a hidden value, and both sides rebuild the full texts", () => {
   for (const s of SAMPLES) {
-    const spans = [...ruleSpans(s.text), ...groundSpans(s.text, parseNameList(IDEAL_NAMES[s.name])).ok];
-    const { masked, pieces } = mask(s.text, spans);
+    const base = [...ruleSpans(s.text), ...groundSpans(s.text, parseNameList(IDEAL_NAMES[s.name])).ok];
+    const { masked, pieces } = mask(s.text, [...base, ...nameParts(s.text, base)]);
     const rows = alignedRows(s.text, pieces);
     assert.equal(rows.map((r) => r.orig).join(""), s.text.replace(/\n/g, ""), s.name);
     assert.equal(rows.map((r) => r.masked).join(""), masked.replace(/\n/g, ""), s.name);
@@ -193,4 +196,29 @@ test("a hidden value containing '. ' is never split across rows", () => {
   const { pieces } = mask(text, [{ text: "Acme Co. Inc. Ltd", type: "ORG" }]);
   const rows = alignedRows(text, pieces);
   assert.ok(rows.some((r) => r.masked.includes("[ORG_1]")) && rows.every((r) => !r.masked.includes("Acme")), JSON.stringify(rows));
+});
+
+test("user's HR letter: labels behind **bold**, passwords, CVV, expiry, DOB, national ID, intl phone, extension", () => {
+  const s = SAMPLES.find((x) => x.name === "HR letter");
+  const { masked } = mask(s.text, ruleSpans(s.text));
+  const mustByRules = ["HY-20190347", "F268315479", "March 22, 1990", "938-271-604", "08/29", "731", "hy_yiwen.chen", "Hy@2026!Blue#47", "2216",
+    "2073-881-504621", "0047815532", "5555 5555 5555 4444"];
+  assert.deepEqual(leaks(masked, mustByRules), []);
+});
+
+test("first names alone are hidden once the full name is found ('Dear Yi-Wen,')", () => {
+  const s = SAMPLES.find((x) => x.name === "HR letter");
+  const { masked } = pipeline(s.text, IDEAL_NAMES["HR letter"]);
+  assert.deepEqual(leaks(masked, s.expected), [], masked);
+});
+
+test("rows: 'Ref. No.' and list numbers like '**1. Salary**' are not split", () => {
+  const text = "Ref. No.: HR-1\n**1. Salary Adjustment**\n2. Sick Leave\nThe review was on November 6. Its decisions follow.";
+  assert.deepEqual(rowRanges(text).map((r) => text.slice(r.start, r.end)),
+    ["Ref. No.: HR-1", "**1. Salary Adjustment**", "2. Sick Leave", "The review was on November 6. ", "Its decisions follow."]);
+});
+
+test("suggestions ignore headings and form labels from the user's letter", () => {
+  const sug = suggestions("**[CONFIDENTIAL — ADDRESSEE ONLY]** **National ID No.:** [ID_3] Medical Record No. **3. Corporate Travel Card** **4. System Access** Please ask Mei Chen.");
+  assert.deepEqual(sug, ["Mei Chen"]);
 });

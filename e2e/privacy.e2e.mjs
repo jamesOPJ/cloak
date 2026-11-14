@@ -22,12 +22,16 @@ const FAKE_ANSWERS = {
   "Clinic admin": "PERSON: Grace Liu\nPERSON: Samuel Ortiz\nORG: Bayview Clinic\nPERSON: Marvin Liu", // real-device misread
   // real-device output format (11-14): "TYPE: ORG, name" and items joined with "|"
   "Purchasing email": "TYPE: PERSON, Zhihao\nTYPE: ORG, Chengguang Semiconductor\nTYPE: ORG, HR Division\nTYPE: ADDRESS, Ext. 2216 | zhihao.lin@hengyuan.example\nTYPE: PERSON, Mei Chen\nTYPE: ORG, Hengyuan Electronics",
+  // what Nano found in the user's own test letter: full names only, no "Dear Yi-Wen"
+  "HR letter": "ORG: Hengyuan Technology Co., Ltd\nPERSON: Yi-Wen Chen\nADDRESS: 4F, No. 6, Lane 188, Sec. 1, Wenhua Rd., Banqiao Dist., New Taipei City\n" +
+    "ORG: Shuguang Commercial Bank, Banqiao Branch\nPERSON: Chen, Yi-Wen\nORG: Taipei Heng-An Hospital\nORG: Chengguang Semiconductor\nPERSON: Chih-Hao Lin",
 };
 
 function fakeLanguageModel(answers, samples, startState) {
   const pick = (prompt) => {
     if (/single word OK/.test(prompt)) return "OK";
-    const s = samples.find((x) => prompt.includes(x.text.slice(0, 40)));
+    // prompts arrive JSON-encoded (newlines escaped), so compare against the encoded form of each sample
+    const s = samples.find((x) => prompt.includes(JSON.stringify(x.text.slice(0, 40)).slice(1, -1)));
     return s ? answers[s.name] : "None";
   };
   const text = (contents) => JSON.stringify(contents);

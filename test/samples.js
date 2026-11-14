@@ -25,4 +25,51 @@ export const SAMPLES = [
     text: "Hi Zhihao, Chengguang Semiconductor confirmed the purchase order today. If anything changes, contact the Human Resources Division Ext. 2216 or email zhihao.lin@hengyuan.example. Regards, Mei Chen, Hengyuan Electronics",
     expected: ["Zhihao", "Chengguang Semiconductor", "2216", "zhihao.lin@hengyuan.example", "Mei Chen", "Hengyuan Electronics"],
   },
+  {
+    // The user's own stress test on a real Mac (11-14), trimmed. Fictional data. Markdown bold breaks naive label rules.
+    name: "HR letter",
+    text: `**[CONFIDENTIAL — ADDRESSEE ONLY]**
+
+**Hengyuan Technology Co., Ltd. — Human Resources Division**
+Date: November 14, 2026
+Ref. No.: HR-1151114-027
+
+**To:** Ms. Yi-Wen Chen
+**Employee ID:** HY-20190347
+**National ID No.:** F268315479
+**Date of Birth:** March 22, 1990
+**Registered Address:** 4F, No. 6, Lane 188, Sec. 1, Wenhua Rd., Banqiao Dist., New Taipei City
+**Mobile:** +886 938-271-604
+**Email:** yiwen.chen@hengyuan.example
+
+Dear Yi-Wen,
+
+Starting January 1, 2027, your monthly base salary will rise from NT$78,500 to **NT$86,300**.
+- Bank: Shuguang Commercial Bank, Banqiao Branch
+- Account No.: 2073-881-504621
+- Account Holder: Chen, Yi-Wen
+
+We have approved the medical certificate you submitted on October 28 (Taipei Heng-An Hospital, Medical Record No. 0047815532).
+
+**3. Corporate Travel Card**
+- Card Number: 5555 5555 5555 4444
+- Expiry: 08/29
+- CVV: 731
+
+**4. System Access**
+- Username: hy_yiwen.chen
+- Temporary Password: \`Hy@2026!Blue#47\`
+
+The Company is negotiating to acquire Chengguang Semiconductor. Your signed Non-Disclosure Agreement is No. NDA-2026-0912.
+
+Sincerely,
+
+**Chih-Hao Lin**
+Director, Human Resources Division
+Ext. 2216 | zhihao.lin@hengyuan.example`,
+    expected: ["Hengyuan Technology", "HR-1151114-027", "Yi-Wen", "HY-20190347", "F268315479", "March 22, 1990", "Lane 188",
+      "938-271-604", "yiwen.chen@hengyuan.example", "78,500", "86,300", "Shuguang Commercial Bank", "2073-881-504621", "Taipei Heng-An Hospital",
+      "0047815532", "5555 5555 5555 4444", "08/29", "731", "hy_yiwen.chen", "Hy@2026!Blue#47", "Chengguang Semiconductor",
+      "NDA-2026-0912", "Chih-Hao Lin", "2216", "zhihao.lin@hengyuan.example"],
+  },
 ];
