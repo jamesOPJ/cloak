@@ -1,7 +1,7 @@
 import * as AI from "./ai.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
-  suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns,
+  suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -144,10 +144,11 @@ function renderMasked(box, maskedPart) {
         onclick: () => { S.revealed.add(original); recompute(); },
       }, m[0]));
     } else {
-      const variants = [...new Set(S.custom.filter((c) => c.label === m[0]).map((c) => c.text))];
+      const variants = [...new Set(allSpans().filter((c) => c.label === m[0]).map((c) => c.text))];
+      const fromRule = S.custom.some((c) => c.label === m[0]);
       box.append(el("button", {
-        class: "ph custom", dataset: { by: "custom" },
-        title: `Your rule: "${variants.join('", "')}" → "${m[0]}". Click to send the real word instead.`,
+        class: "ph custom", dataset: { by: fromRule ? "custom" : "you" },
+        title: `${fromRule ? "Your rule" : "This text only"}: "${variants.join('", "')}" → "${m[0]}". Click to send the real word instead.`,
         onclick: () => { for (const v of variants) S.revealed.add(v); recompute(); },
       }, m[0]));
     }
@@ -186,9 +187,10 @@ function renderChecks() {
   }
 
   const ruleHits = S.custom.filter((c) => !S.revealed.has(c.text));
-  if (ruleHits.length) {
-    add("ok", "Your rules:", `${new Set(ruleHits.map((c) => c.text.toLowerCase())).size} replaced`);
-    const clash = [...new Set(ruleHits.map((c) => c.label))].filter((l) => occursIn(S.doc, l));
+  if (ruleHits.length) add("ok", "Your rules:", `${new Set(ruleHits.map((c) => c.text.toLowerCase())).size} replaced`);
+  {
+    const inUse = [...new Set(allSpans().filter((c) => c.label && !S.revealed.has(c.text)).map((c) => c.label))];
+    const clash = inUse.filter((l) => occursIn(S.doc, l));
     if (clash.length) add("warn", "Rule warning:", "a replacement word already appears in your text",
       `${clash.join(", ")}: the answer can't tell the original and the replacement apart. Pick a more unusual word.`);
   }
@@ -582,44 +584,60 @@ $("copyprev").addEventListener("click", async () => {
   $("copyprev").textContent = "Copied";
   setTimeout(() => { $("copyprev").textContent = "Copy"; }, 1500);
 });
-// ---------- select text in the preview -> hide it (once, as one of your words, or as a new word) ----------
+// ---------- select text in the preview -> choose what the cloud sees instead ----------
+// Choices: an automatic placeholder (this text only), one of your words, or a word you type.
+// "Remember" adds the word to Your rules; otherwise it applies to this text only.
 let menuWord = "";
 function hideAs(label) {
   const w = menuWord;
-  closeMenu();
   if (!w) return;
-  if (!label) { S.user.push({ text: w, type: guessType(w), by: "you" }); onInputChange(); return; }
-  let g = S.groups.find((x) => x.replace.trim() === label);
-  if (!g) { g = { replace: label, words: [], restore: true }; S.groups.push(g); }
-  if (!g.words.some((x) => x.toLowerCase() === w.toLowerCase())) g.words.push(w);
-  saveRules();
-  renderRules();
+  const remember = $("menuremember").checked;
+  closeMenu();
+  if (!label) {
+    S.user.push({ text: w, type: userType(w), by: "you" });
+  } else if (remember) {
+    let g = S.groups.find((x) => x.replace.trim() === label);
+    if (!g) { g = { replace: label, words: [], restore: true }; S.groups.push(g); }
+    if (!g.words.some((x) => x.toLowerCase() === w.toLowerCase())) g.words.push(w);
+    saveRules();
+    renderRules();
+  } else {
+    S.user.push({ text: w, type: "CUSTOM", label, restore: true, by: "you" });
+  }
   onInputChange();
 }
 function openMenu(word, rect) {
   menuWord = word.trim();
   if (!menuWord) return;
   const menu = $("hidemenu");
-  $("menutitle").replaceChildren("Hide ", el("b", {}, `“${menuWord.length > 28 ? menuWord.slice(0, 27) + "…" : menuWord}”`));
-  const labels = validGroups(S.groups).map((g) => g.replace);
-  $("menulabels").replaceChildren(...(labels.length ? [el("span", { class: "fine" }, "or replace with one of your words:")] : []),
-    ...labels.map((l) => el("button", { onclick: () => hideAs(l) }, l)));
+  $("menutitle").replaceChildren("Hide ", el("b", {}, `“${menuWord.length > 32 ? menuWord.slice(0, 31) + "…" : menuWord}”`));
+  const type = userType(menuWord);
+  const labels = [...new Set([...validGroups(S.groups).map((g) => g.replace),
+    ...S.user.filter((u) => u.label).map((u) => u.label)])];
+  $("menuchoices").replaceChildren(
+    el("button", { class: "auto", dataset: { auto: "1" }, title: "Cloak numbers it automatically. Applies to this text only.",
+      onclick: () => hideAs(null) }, `[${type}_#]`),
+    ...labels.map((l) => el("button", { title: `Show it to the cloud as “${l}”`, onclick: () => hideAs(l) }, l)));
   $("menunew").value = "";
+  $("menuerr").hidden = true;
   menu.hidden = false;
-  const w = menu.offsetWidth || 260;
+  const w = menu.offsetWidth || 300;
   menu.style.left = `${Math.max(8, Math.min(rect.left + scrollX, innerWidth - w - 8))}px`;
   menu.style.top = `${rect.bottom + scrollY + 6}px`;
-  $("menuauto").focus();
+  $("menunew").focus();
 }
 function closeMenu() { $("hidemenu").hidden = true; menuWord = ""; }
-$("menuauto").addEventListener("click", () => hideAs(null));
-const addNew = () => {
+const useOwnWord = () => {
   const v = $("menunew").value.trim();
-  if (!v || /\[\s*[A-Za-z]+_\d+\s*\]/.test(v) || v.toLowerCase() === menuWord.toLowerCase()) { $("menunew").focus(); return; }
+  const err = !v ? "Type the word the cloud should see."
+    : /\[\s*[A-Za-z]+_\d+\s*\]/.test(v) ? "Pick a word that doesn't look like [PERSON_1]."
+    : v.toLowerCase() === menuWord.toLowerCase() ? "Pick a different word than the one you're hiding."
+    : "";
+  if (err) { $("menuerr").textContent = err; $("menuerr").hidden = false; $("menunew").focus(); return; }
   hideAs(v);
 };
-$("menuadd").addEventListener("click", addNew);
-$("menunew").addEventListener("keydown", (e) => { if (e.key === "Enter") addNew(); });
+$("menuadd").addEventListener("click", useOwnWord);
+$("menunew").addEventListener("keydown", (e) => { if (e.key === "Enter") useOwnWord(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 document.addEventListener("mousedown", (e) => { if (!$("hidemenu").hidden && !$("hidemenu").contains(e.target)) closeMenu(); });
 function selectionInPreview() {

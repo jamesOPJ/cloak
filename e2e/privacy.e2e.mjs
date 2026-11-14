@@ -203,12 +203,12 @@ try {
   copyBusy ? pass("Copy is disabled while the name check runs") : fail("Copy enabled before the check finished");
   await settle();
   (await selectInPreview("March 3")) && (await menuOpen()) ? pass("selecting text opens the hide menu") : fail("no menu on selection");
-  await page.evaluate(() => document.getElementById("menuauto").click());
+  await page.evaluate(() => document.querySelector("#menuchoices button[data-auto]").click());
   await settle();
   !(await page.$eval("#preview", (e) => e.textContent)).includes("March 3") ? pass("'Hide it' hides the selection") : fail("selection not hidden");
   await selectInPreview("settlement"); await menuOpen();
   if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-menu.png"), clip: { x: 0, y: 0, width: 420, height: 900 } });
-  await page.evaluate(() => [...document.querySelectorAll("#menulabels button")].find((b) => b.textContent === "Project X").click());
+  await page.evaluate(() => [...document.querySelectorAll("#menuchoices button")].find((b) => b.textContent === "Project X").click());
   await settle();
   const pv2 = await page.$eval("#preview", (e) => e.textContent);
   (!pv2.includes("settlement") && /Project X/.test(pv2)) ? pass("selection added to an existing word (Project X)") : fail(`existing word not applied: ${pv2.slice(0, 160)}`);
@@ -217,6 +217,21 @@ try {
   await settle();
   const pv3 = await page.$eval("#preview", (e) => e.textContent);
   (!pv3.includes("following") && pv3.includes("Thing Z")) ? pass("selection saved as a new word (Thing Z)") : fail(`new word not applied: ${pv3.slice(0, 160)}`);
+  // "Use" with an empty box explains itself; with "Remember" off the word applies to this text only.
+  const rulesBefore = await page.$eval("#rulesbtn", (e) => e.textContent);
+  await selectInPreview("accept"); await menuOpen();
+  const emptyErr = await page.evaluate(() => { document.getElementById("menuadd").click(); return document.getElementById("menuerr").hidden ? null : document.getElementById("menuerr").textContent; });
+  emptyErr ? pass(`empty 'Use' explains: "${emptyErr}"`) : fail("empty 'Use' did nothing visible");
+  await page.evaluate(() => {
+    document.getElementById("menuremember").click(); // uncheck
+    document.getElementById("menunew").value = "Word Q";
+    document.getElementById("menuadd").click();
+  });
+  await settle();
+  const pv4 = await page.$eval("#preview", (e) => e.textContent);
+  const rulesAfter = await page.$eval("#rulesbtn", (e) => e.textContent);
+  (!pv4.includes("accept") && pv4.includes("Word Q") && rulesAfter === rulesBefore)
+    ? pass("own word with 'Remember' off: applied to this text, not saved") : fail(`this-text-only word wrong: ${rulesBefore} -> ${rulesAfter}; ${pv4.slice(0, 160)}`);
   const copied = await page.evaluate(async () => {
     let got = null;
     Object.defineProperty(navigator.clipboard, "writeText", { value: async (t) => { got = t; }, configurable: true });

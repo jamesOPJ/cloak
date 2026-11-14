@@ -140,14 +140,15 @@ footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 10px 0 4p
 .label.spread { justify-content: space-between; }
 .label.spread > span { display: flex; align-items: center; gap: 8px; }
 .foreign { background: transparent; border-bottom: 2px dotted var(--red); cursor: pointer; }
-.menu { position: absolute; z-index: 10; width: 260px; background: var(--card); border: 1px solid var(--line);
+.menu { position: absolute; z-index: 10; width: 300px; background: var(--card); border: 1px solid var(--line);
   border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 10px; display: grid; gap: 8px; }
 .menutitle { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menutitle b { color: var(--ink); }
 .menu button.primary.small { padding: 6px 10px; font-size: 13px; }
-#menulabels { display: flex; flex-wrap: wrap; gap: 6px; }
-#menulabels:empty { display: none; }
-#menulabels .fine { width: 100%; }
-#menulabels button { border: 1.5px solid var(--navy); background: transparent; border-radius: 4px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
+.menuchoices { display: flex; flex-wrap: wrap; gap: 6px; }
+.menuchoices button { border: 1.5px solid var(--navy); background: transparent; border-radius: 4px; padding: 2px 9px; font-size: 12.5px; cursor: pointer; }
+.menuchoices button.auto { background: var(--navy); color: var(--navy-ink); font: 600 11.5px/1.7 var(--mono); }
+.menu .remember { display: flex; gap: 6px; align-items: center; }
+#menuerr { margin: 0; }
 .menunew { display: flex; gap: 6px; }
 .menunew input { font-size: 12.5px; padding: 5px 8px; }

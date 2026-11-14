@@ -3,7 +3,7 @@
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB"];
+export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB", "HIDDEN"];
 // "CUSTOM" spans come from the user's own rules and carry their replacement word in `label`.
 
 // Fixed-format detectors: cheap, deterministic, never leave the device.
@@ -243,4 +243,11 @@ export function score(expected, found) {
 const FOREIGN_RUN = /(?:(?![\p{Script=Latin}\p{Script=Greek}])\p{L})+/gu;
 export function unsupportedRuns(visibleText) {
   return [...new Set(String(visibleText).match(FOREIGN_RUN) || [])];
+}
+
+// Type for text the user hides by hand: names keep a name type; anything else is neutral [HIDDEN_n].
+export function userType(t) {
+  if (/\d/.test(t)) return "ID";
+  if (/^[A-Z]/.test(t)) return guessType(t);
+  return "HIDDEN";
 }
