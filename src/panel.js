@@ -134,10 +134,10 @@ function renderMasked(box, maskedPart) {
           onclick: () => { S.revealed.delete(m[0]); recompute(); } }, m[0]));
       } else if (kind === "sug") {
         out.push(el("span", { class: "sug", title: "Looks like a name and is still visible. Click to hide it.",
-          onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect()); } }, m[0]));
+          onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect(), rangeOf(e.target)); } }, m[0]));
       } else {
         out.push(el("span", { class: "foreign", title: "Not English, so Cloak couldn't check it. Click to hide it.",
-          onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect()); } }, m[0]));
+          onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect(), rangeOf(e.target)); } }, m[0]));
       }
       last = m.index + m[0].length;
     }
@@ -809,10 +809,28 @@ function hideAs(choice) {
   }
   onInputChange();
 }
-function openMenu(word, rect) {
+const rangeOf = (node) => { const r = document.createRange(); r.selectNodeContents(node); return r; };
+// While the menu is open the word being hidden stays marked (CSS Custom Highlight), even if the selection changes.
+function markPending(range) {
+  try {
+    if (range && globalThis.CSS?.highlights && globalThis.Highlight) CSS.highlights.set("cloak-pending", new Highlight(range));
+  } catch { /* purely visual */ }
+}
+function unmarkPending() { try { globalThis.CSS?.highlights?.delete("cloak-pending"); } catch { /* purely visual */ } }
+// Place a floating box next to `rect` without ever scrolling the page: below if it fits, otherwise above.
+function placeNear(box, rect) {
+  const w = box.offsetWidth || 340, h = box.offsetHeight || 300;
+  const below = rect.bottom + 6, above = rect.top - 6 - h;
+  const top = below + h <= innerHeight - 8 || above < 8 ? Math.min(below, Math.max(8, innerHeight - 8 - h)) : above;
+  box.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - w - 8)) + scrollX}px`;
+  box.style.top = `${top + scrollY}px`;
+}
+
+function openMenu(word, rect, range) {
   menuWord = word.trim();
   if (!menuWord) return;
   closeReveal();
+  markPending(range);
   const menu = $("hidemenu");
   $("menutitle").replaceChildren("Hide ", el("b", {}, `“${menuWord.length > 32 ? menuWord.slice(0, 31) + "…" : menuWord}”`));
   // labels already used in the text, in reading order, with the real value (shown only here, on this computer)
@@ -831,15 +849,14 @@ function openMenu(word, rect) {
   $("menunew").value = "";
   $("menuerr").hidden = true;
   menu.hidden = false;
-  const mw = menu.offsetWidth || 340;
-  menu.style.left = `${Math.max(8, Math.min(rect.left + scrollX, innerWidth - mw - 8))}px`;
-  menu.style.top = `${rect.bottom + scrollY + 6}px`;
-  $("menunew").focus();
+  placeNear(menu, rect);
+  // No automatic focus: focusing the text box cleared the highlight and scrolled the page (reported on a Mac).
 }
 function closeMenu() {
   if ($("hidemenu").hidden) return;
   $("hidemenu").hidden = true;
   menuWord = "";
+  unmarkPending();
   document.getSelection()?.removeAllRanges();
 }
 $("menuclose").addEventListener("click", closeMenu);
@@ -855,10 +872,8 @@ function openReveal(values, label, by, rect) {
     ` · found by ${BY_LABEL[by] || "Cloak"}. Only you can see this; the cloud sees ${label}.`);
   const m = $("revealmenu");
   m.hidden = false;
-  const w = m.offsetWidth || 300;
-  m.style.left = `${Math.max(8, Math.min(rect.left + scrollX, innerWidth - w - 8))}px`;
-  m.style.top = `${rect.bottom + scrollY + 6}px`;
-  $("revealkeep").focus();
+  placeNear(m, rect);
+  $("revealkeep").focus({ preventScroll: true });
 }
 function closeReveal() { $("revealmenu").hidden = true; revealValues = []; }
 $("revealclose").addEventListener("click", closeReveal);
@@ -890,7 +905,8 @@ function selectionInPreview() {
   if (!$("rows").contains(sel.anchorNode) && !$("taskpreview").contains(sel.anchorNode) && !$("revisepreview").contains(sel.anchorNode)) return null;
   const t = sel.toString().trim();
   if (t.length < 2 || /\[[A-Z]+_\d+\]/.test(t) || !occursIn(S.doc, t)) return null;
-  return { text: t, rect: sel.getRangeAt(0).getBoundingClientRect() };
+  const range = sel.getRangeAt(0);
+  return { text: t, rect: range.getBoundingClientRect(), range: range.cloneRange() };
 }
 // Selecting text only shows a small "Hide…" button next to it. Focus and the selection stay where they are,
 // so the user can still copy with Cmd/Ctrl+C. The full menu opens only when "Hide…" is pressed.
@@ -913,10 +929,10 @@ document.addEventListener("selectionchange", () => { if (!$("hidechip").hidden &
 $("hidechip").addEventListener("mousedown", (e) => e.preventDefault()); // keep the selection
 $("hidechip").addEventListener("click", () => {
   if (!chipSel) return;
-  const { text, rect } = chipSel;
+  const { text, rect, range } = chipSel;
   $("hidechip").hidden = true;
   chipSel = null;
-  openMenu(text, rect);
+  openMenu(text, range.getBoundingClientRect() || rect, range);
 });
 const net = () => { $("net").textContent = navigator.onLine ? "" : "Offline"; render(); };
 addEventListener("online", net);

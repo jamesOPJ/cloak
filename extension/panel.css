@@ -293,3 +293,5 @@ body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 /* labels already in the text look like the placeholder chips in the preview (navy, light text) */
 .menuchoices button.ph { background: var(--navy); color: var(--navy-ink); border-color: var(--navy); font: 600 11.5px/1.7 var(--mono); }
 .menuchoices button.ph small { color: var(--navy-ink); }
+/* the word the hide menu is about, kept visible while the menu is open */
+::highlight(cloak-pending) { background-color: #f6c453; color: #1b2233; }

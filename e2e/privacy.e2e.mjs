@@ -275,6 +275,32 @@ try {
   await page.evaluate(() => document.getElementById("hidechip").click());
   await wait(() => !document.getElementById("hidemenu").hidden, null, 5000).then(() => pass("'Hide…' opens the menu"), () => fail("'Hide…' did not open the menu"));
   await page.evaluate(() => document.getElementById("menuclose").click());
+  // Near the bottom of the window: opening the menu must not scroll the page or lose the word.
+  {
+    await page.evaluate(() => {
+      const cell = [...document.querySelectorAll("#rows .pv")].find((c) => c.textContent.includes("March 3"));
+      scrollBy(0, cell.getBoundingClientRect().top - innerHeight * 0.85);
+    });
+    await selectInPreview("March 3");
+    await wait(() => document.getElementById("hidechip").checkVisibility(), null, 5000).catch(() => {});
+    const y0 = await page.evaluate(() => scrollY);
+    await page.evaluate(() => document.getElementById("hidechip").click());
+    await wait(() => document.getElementById("hidemenu").checkVisibility(), null, 5000).catch(() => {});
+    const m = await page.evaluate(() => {
+      const b = document.getElementById("hidemenu").getBoundingClientRect();
+      const hl = globalThis.CSS?.highlights?.get("cloak-pending");
+      return { scrollY, top: b.top, bottom: b.bottom, h: innerHeight, marked: hl ? [...hl][0]?.toString() : null,
+        focus: document.activeElement?.id || document.activeElement?.tagName };
+    });
+    (m.scrollY === y0 && m.top >= 0 && m.bottom <= m.h && m.marked === "March 3" && m.focus !== "menunew")
+      ? pass("menu near the bottom: page doesn't jump, menu stays on screen, the word stays highlighted")
+      : fail(`menu placement: ${JSON.stringify({ ...m, y0 })}`);
+    await page.evaluate(() => document.getElementById("menuclose").click());
+    const after = await page.evaluate(() => !!globalThis.CSS?.highlights?.get("cloak-pending"));
+    !after ? pass("closing the menu removes the highlight") : fail("highlight left behind");
+  }
+  await selectInPreview("March 3"); await menuOpen();
+  await page.evaluate(() => document.getElementById("menuclose").click());
   !(await visible("hidemenu")) ? pass("× closes the menu (off screen)") : fail("× did not close the menu on screen");
   await checkHiddenInvariant("after closing the menu");
   await selectInPreview("March 3"); await menuOpen();
