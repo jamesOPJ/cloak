@@ -12,6 +12,8 @@ const IDEAL_NAMES = {
   "HR review": "PERSON: Priya Raman\nORG: Northwind Logistics\nPERSON: Tom Becker",
   "Support ticket": "PERSON: Luis Fernandez\nADDRESS: 2217 Maple Ave, Austin, TX 78704",
   "Clinic admin": "PERSON: Grace Liu\nPERSON: Samuel Ortiz\nORG: Bayview Clinic\nPERSON: Kevin Liu",
+  // Real Gemini Nano output seen on a Mac (11-14): it copied "TYPE" from the prompt and joined items with "|".
+  "Purchasing email": "TYPE: PERSON, Zhihao\nTYPE: ORG, Chengguang Semiconductor\nTYPE: ORG, HR Division\nTYPE: ADDRESS, Ext. 2216 | zhihao.lin@hengyuan.example\nTYPE: PERSON, Mei Chen\nTYPE: ORG, Hengyuan Electronics",
 };
 
 function pipeline(text, modelRaw) {
@@ -145,4 +147,26 @@ test("unsupported text disappears once a user rule covers it", () => {
   const { masked } = mask(text, customSpans(text, [{ replace: "Client W", words: ["王小明"] }]));
   assert.equal(masked, "Please call Client W tomorrow.");
   assert.deepEqual(unsupportedRuns(masked), []);
+});
+
+test("real Nano output format 'TYPE: ORG, name' and '|'-joined items are parsed, not treated as invented", () => {
+  assert.deepEqual(parseNameList("TYPE: ORG, Chengguang Semiconductor\nTYPE: ADDRESS, Ext. 2216 | zhihao.lin@hengyuan.example\n- Mei Chen (PERSON)\nPERSON: <name>"), [
+    { text: "Chengguang Semiconductor", type: "ORG" },
+    { text: "Ext. 2216", type: "ADDRESS" },
+    { text: "zhihao.lin@hengyuan.example", type: "ADDRESS" },
+    { text: "Mei Chen", type: "PERSON" },
+  ]);
+});
+
+test("repair ignores generic words: 'HR Division' must not hide 'Resources Division' / 'Division Ext'", () => {
+  const text = SAMPLES[4].text;
+  assert.deepEqual(repairNearMisses(text, [{ text: "HR Division", type: "ORG" }]), []);
+  const g = groundSpans(text, parseNameList(IDEAL_NAMES["Purchasing email"]));
+  assert.deepEqual(g.invented.map((x) => x.text), ["HR Division"]);
+  assert.deepEqual(repairNearMisses(text, g.invented), []);
+});
+
+test("suggestions skip common business words ('Human Resources', 'Resources Division')", () => {
+  assert.deepEqual(suggestions("Contact the Human Resources Division about the Purchase Order and the Quality Team."), []);
+  assert.ok(suggestions("Please call Mei Chen today.").includes("Mei Chen"));
 });

@@ -137,3 +137,17 @@ footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 10px 0 4p
   border: 1px solid var(--red); border-radius: 8px; background: var(--card); }
 .confirm input { margin-top: 3px; }
 .checks li button.ghost { margin-left: 6px; padding: 1px 8px; font-size: 12px; }
+.label.spread { justify-content: space-between; }
+.label.spread > span { display: flex; align-items: center; gap: 8px; }
+.foreign { background: transparent; border-bottom: 2px dotted var(--red); cursor: pointer; }
+.menu { position: absolute; z-index: 10; width: 260px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 10px; display: grid; gap: 8px; }
+.menutitle { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menutitle b { color: var(--ink); }
+.menu button.primary.small { padding: 6px 10px; font-size: 13px; }
+#menulabels { display: flex; flex-wrap: wrap; gap: 6px; }
+#menulabels:empty { display: none; }
+#menulabels .fine { width: 100%; }
+#menulabels button { border: 1.5px solid var(--navy); background: transparent; border-radius: 4px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
+.menunew { display: flex; gap: 6px; }
+.menunew input { font-size: 12.5px; padding: 5px 8px; }

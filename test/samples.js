@@ -20,4 +20,9 @@ export const SAMPLES = [
     text: "Patient Grace Liu, DOB 04/12/1987, MRN 7730215, was referred by Dr. Samuel Ortiz at Bayview Clinic for an MRI. Insurance member number XJH-448-2201. Please call her husband Kevin Liu to confirm the time.",
     expected: ["Grace Liu", "04/12/1987", "7730215", "Samuel Ortiz", "Bayview Clinic", "XJH-448-2201", "Kevin Liu"],
   },
+  {
+    name: "Purchasing email",
+    text: "Hi Zhihao, Chengguang Semiconductor confirmed the purchase order today. If anything changes, contact the Human Resources Division Ext. 2216 or email zhihao.lin@hengyuan.example. Regards, Mei Chen, Hengyuan Electronics",
+    expected: ["Zhihao", "Chengguang Semiconductor", "2216", "zhihao.lin@hengyuan.example", "Mei Chen", "Hengyuan Electronics"],
+  },
 ];

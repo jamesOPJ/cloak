@@ -20,6 +20,8 @@ const FAKE_ANSWERS = {
   "HR review": "PERSON: Priya Raman\nORG: Northwind Logistics\nPERSON: Tom Becker",
   "Support ticket": "PERSON: Luis Fernandez\nADDRESS: 2217 Maple Ave, Austin, TX 78704",
   "Clinic admin": "PERSON: Grace Liu\nPERSON: Samuel Ortiz\nORG: Bayview Clinic\nPERSON: Marvin Liu", // real-device misread
+  // real-device output format (11-14): "TYPE: ORG, name" and items joined with "|"
+  "Purchasing email": "TYPE: PERSON, Zhihao\nTYPE: ORG, Chengguang Semiconductor\nTYPE: ORG, HR Division\nTYPE: ADDRESS, Ext. 2216 | zhihao.lin@hengyuan.example\nTYPE: PERSON, Mei Chen\nTYPE: ORG, Hengyuan Electronics",
 };
 
 function fakeLanguageModel(answers, samples, startState) {
@@ -118,7 +120,9 @@ try {
     const visible = s.expected.filter((v) => preview.includes(v));
     visible.length ? fail(`[${s.name}] still visible in preview: ${visible.join(" ; ")}`) : pass(`[${s.name}] preview hides all ${s.expected.length} values`);
     const checks = await page.$eval("#checks", (e) => e.textContent);
-    if (s.name === "Clinic admin" && useFake) (/misread a name as "Marvin Liu"/.test(checks) ? pass("misread name reported and fixed") : fail("no 'Fixed' notice for Marvin Liu"));
+    if (s.name === "Clinic admin") (/Fixed: 1 misread name/.test(checks) ? pass("misread name fixed, reported as a count") : fail(`no compact 'Fixed' line: ${checks}`));
+    if (s.name === "Purchasing email") (!/Fixed/.test(checks) ? pass("'TYPE: ORG, …' output parsed: no bogus 'Fixed' lines") : fail(`bogus fixes: ${checks}`));
+    if (/Marvin|Kevin|Zhihao|Chengguang/.test(checks)) fail("checks list hidden words");
   }
 
   // User rules: a project code name that no model would recognise as private.
@@ -152,7 +156,8 @@ try {
   const settle = () => wait(() => !/Waiting|checking/.test(document.getElementById("ask").textContent + document.getElementById("checks").textContent), null, 30000);
   await setText(MIXED); await settle();
   let st = await askState();
-  (/Not English/.test(st.checks) && /王小明/.test(st.checks) && st.disabled && st.confirm)
+  const red = await page.$$eval("#preview .foreign", (els) => els.map((e) => e.textContent));
+  (/Not English/.test(st.checks) && !/王小明/.test(st.checks) && red.includes("王小明") && st.disabled && st.confirm)
     ? pass("mixed text: '王小明' flagged as not checkable, sending locked") : fail(`mixed text not locked: ${JSON.stringify(st).slice(0, 300)}`);
   if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-foreign.png"), fullPage: true });
   await page.evaluate(() => [...document.querySelectorAll("#checks button")].find((b) => /Open Your rules/.test(b.textContent)).click());
@@ -171,6 +176,56 @@ try {
     const after = await askState();
     !after.disabled ? pass("all-Chinese text: locked until the user confirms") : fail("confirm did not unlock");
   } else fail(`all-Chinese text not locked: ${JSON.stringify(st).slice(0, 200)}`);
+  await setText(MIXED); await settle();
+
+  // Select text in the preview -> menu: hide once / one of your words / a new word.
+  const selectInPreview = (word) => page.evaluate((w) => {
+    const box = document.getElementById("preview");
+    const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      const i = n.data.indexOf(w);
+      if (i >= 0) {
+        const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + w.length);
+        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        box.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+        return true;
+      }
+    }
+    return false;
+  }, word);
+  const menuOpen = () => wait(() => !document.getElementById("hidemenu").hidden, null, 5000).then(() => true, () => false);
+  await setText(SAMPLES[0].text); await settle();
+  const copyBusy = await page.evaluate(async () => {
+    const ta = document.getElementById("text"); ta.value += " "; ta.dispatchEvent(new Event("input"));
+    return document.getElementById("copyprev").disabled;
+  });
+  copyBusy ? pass("Copy is disabled while the name check runs") : fail("Copy enabled before the check finished");
+  await settle();
+  (await selectInPreview("March 3")) && (await menuOpen()) ? pass("selecting text opens the hide menu") : fail("no menu on selection");
+  await page.evaluate(() => document.getElementById("menuauto").click());
+  await settle();
+  !(await page.$eval("#preview", (e) => e.textContent)).includes("March 3") ? pass("'Hide it' hides the selection") : fail("selection not hidden");
+  await selectInPreview("settlement"); await menuOpen();
+  if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-menu.png"), clip: { x: 0, y: 0, width: 420, height: 900 } });
+  await page.evaluate(() => [...document.querySelectorAll("#menulabels button")].find((b) => b.textContent === "Project X").click());
+  await settle();
+  const pv2 = await page.$eval("#preview", (e) => e.textContent);
+  (!pv2.includes("settlement") && /Project X/.test(pv2)) ? pass("selection added to an existing word (Project X)") : fail(`existing word not applied: ${pv2.slice(0, 160)}`);
+  await selectInPreview("following"); await menuOpen();
+  await page.evaluate(() => { const i = document.getElementById("menunew"); i.value = "Thing Z"; i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await settle();
+  const pv3 = await page.$eval("#preview", (e) => e.textContent);
+  (!pv3.includes("following") && pv3.includes("Thing Z")) ? pass("selection saved as a new word (Thing Z)") : fail(`new word not applied: ${pv3.slice(0, 160)}`);
+  const copied = await page.evaluate(async () => {
+    let got = null;
+    Object.defineProperty(navigator.clipboard, "writeText", { value: async (t) => { got = t; }, configurable: true });
+    document.getElementById("copyprev").click();
+    await new Promise((r) => setTimeout(r, 200));
+    return { got, shown: document.getElementById("preview").textContent };
+  });
+  (copied.got === copied.shown && !SAMPLES[0].expected.some((v) => copied.got.includes(v)))
+    ? pass("Copy gives exactly the preview box, with no private values") : fail(`copy mismatch: ${JSON.stringify(copied).slice(0, 200)}`);
   await setText(MIXED); await settle();
 
   // A custom instruction can contain private data too; it must be protected like the text.

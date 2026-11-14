@@ -60,16 +60,24 @@ export function guessType(t) {
   if (/^\d/.test(t)) return "ADDRESS";
   return ORG_HINT.test(t) ? "ORG" : "PERSON";
 }
+const KIND = { PERSON: "PERSON", NAME: "PERSON", ORG: "ORG", ORGANIZATION: "ORG", COMPANY: "ORG", ADDRESS: "ADDRESS" };
+const KIND_RE = "(PERSON|NAME|ORG|ORGANIZATION|COMPANY|ADDRESS)";
+// Accepts the formats Gemini Nano actually produces: "ORG: Acme", "TYPE: ORG, Acme" (seen on a real Mac),
+// "Acme (ORG)", bullets/numbers, and several items joined with "|" or ";" on one line.
 export function parseNameList(raw) {
   const out = [];
   for (let line of String(raw || "").split("\n")) {
-    line = line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim();
+    line = line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").replace(/^type\s*[:\-–]\s*/i, "").trim();
     if (!line || /^(none|n\/a|no (?:names|entities))\.?$/i.test(line)) continue;
-    const m = line.match(/^(PERSON|ORG|ORGANIZATION|COMPANY|ADDRESS)\s*[:\-–]\s*(.+)$/i);
-    if (m) {
-      const k = m[1].toUpperCase();
-      out.push({ text: m[2].trim(), type: k === "ADDRESS" ? "ADDRESS" : k === "PERSON" ? "PERSON" : "ORG" });
-    } else out.push({ text: line, type: guessType(line) });
+    let kind = null, value = line;
+    let m = line.match(new RegExp(`^${KIND_RE}\\s*[:\\-–,]\\s*(.+)$`, "i"));
+    if (m) { kind = KIND[m[1].toUpperCase()]; value = m[2]; }
+    else if ((m = line.match(new RegExp(`^(.+?)\\s*\\(${KIND_RE}\\)$`, "i")))) { kind = KIND[m[2].toUpperCase()]; value = m[1]; }
+    for (let v of value.split(/\s*[|;]\s*/)) {
+      v = v.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
+      if (!v || /[<>]/.test(v)) continue; // "<name>" echoed from the prompt
+      out.push({ text: v, type: kind || guessType(v) });
+    }
   }
   return out;
 }
@@ -81,6 +89,14 @@ export function parseNameList(raw) {
 const NOT_NAME = new Set(["The", "A", "An", "Dr", "Mr", "Mrs", "Ms", "Mx", "Prof", "Hi", "Hello", "Dear", "Please",
   "Patient", "Customer", "Client", "Our", "Her", "His", "Their", "My", "Your", "Best", "Regards", "Thanks", "Inc", "LLC", "Ltd", "Co"]);
 const CAP = "[A-Z][A-Za-z'’-]+";
+// Capitalized words that are common in business text and say nothing about who or which company.
+const COMMON_WORDS = new Set(("Division Department Dept Resources Human Team Group Office Center Centre Unit Section Ext Extension " +
+  "Project Program Programme Manager Director Officer Assistant Senior Junior Lead Head Chief Vice President Committee Board " +
+  "Meeting Report Policy Order Purchase Invoice Contract Agreement Request Review Quarter Annual Monthly Weekly Daily Summary " +
+  "Update Notice Subject Re Fwd Sincerely Staff Employee Supplier Vendor Service Services Support Sales Marketing Finance " +
+  "Accounting Legal Operations Engineering Production Quality Logistics Procurement Payroll Benefits Training Safety Security " +
+  "Customer Client Patient Building Floor Room Suite Street Road Avenue North South East West New Inc Ltd LLC Corp Co Company " +
+  "Corporation Account Number Insurance Member Date Time Phone Email Address Name").split(" "));
 const COMMON_CAPS = new Set(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
   "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
   "MRI", "CEO", "CFO", "CTO", "HR", "Senior Analyst", "Performance", "Insurance", "Thank", "Thanks"]);
@@ -89,7 +105,10 @@ export function repairNearMisses(text, invented) {
   const out = [];
   for (const s of invented) {
     if (!["PERSON", "ORG"].includes(s.type)) continue;
-    const words = (s.text.match(new RegExp(`\\b${CAP}\\b`, "g")) || []).filter((w) => !NOT_NAME.has(w) && w.length >= 3);
+    // Only repair things shaped like a name: 1-5 capitalized words, no digits, @, | or commas.
+    if (!/^[A-Z][A-Za-z'’.&-]*(?:\s+[A-Z&][A-Za-z'’.&-]*){0,4}$/.test(s.text)) continue;
+    const words = (s.text.match(new RegExp(`\\b${CAP}\\b`, "g")) || [])
+      .filter((w) => !NOT_NAME.has(w) && !COMMON_WORDS.has(w) && w.length >= 3);
     for (const w of words) {
       const re = new RegExp(`(?:\\b(${CAP})\\s+)?\\b${escapeRe(w)}\\b(?:\\s+(${CAP}))?`, "g");
       for (const m of text.matchAll(re)) {
@@ -195,7 +214,7 @@ export function droppedPlaceholders(reply, map) {
 export function suggestions(masked) {
   const out = new Set();
   const words = [...masked.matchAll(new RegExp(`\\b${CAP}\\b`, "g"))];
-  const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w);
+  const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w) && !COMMON_WORDS.has(w);
   for (let k = 0; k + 1 < words.length; k++) {
     const a = words[k], b = words[k + 1];
     const gap = masked.slice(a.index + a[0].length, b.index);

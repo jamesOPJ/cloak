@@ -102,7 +102,9 @@ function renderMasked(box, maskedPart) {
   box.replaceChildren();
   const revealed = [...S.revealed].filter((t) => occursIn(maskedPart, t));
   const sugg = suggestions(maskedPart).filter((t) => !S.revealed.has(t));
-  const marks = [...revealed.map((t) => ["rev", t]), ...sugg.map((t) => ["sug", t])].sort((a, b) => b[1].length - a[1].length);
+  const foreign = unsupportedRuns(maskedPart);
+  const marks = [...revealed.map((t) => ["rev", t]), ...sugg.map((t) => ["sug", t]), ...foreign.map((t) => ["for", t])]
+    .sort((a, b) => b[1].length - a[1].length);
   const markRe = marks.length
     ? new RegExp(marks.map(([, t]) => `(?<![A-Za-z0-9])${escapeRe(t)}(?![A-Za-z0-9])`).join("|"), "g")
     : null;
@@ -117,9 +119,12 @@ function renderMasked(box, maskedPart) {
       if (kind === "rev") {
         out.push(el("span", { class: "revealed", title: "You chose to send this to the cloud. Click to hide it again.",
           onclick: () => { S.revealed.delete(m[0]); recompute(); } }, m[0]));
-      } else {
+      } else if (kind === "sug") {
         out.push(el("span", { class: "sug", title: "Looks like a name and is still visible. Click to hide it.",
-          onclick: () => { S.user.push({ text: m[0], type: guessType(m[0]), by: "you" }); recompute(); } }, m[0]));
+          onclick: (e) => openMenu(m[0], e.target.getBoundingClientRect()) }, m[0]));
+      } else {
+        out.push(el("span", { class: "foreign", title: "Not English, so Cloak couldn't check it. Click to hide it.",
+          onclick: (e) => openMenu(m[0], e.target.getBoundingClientRect()) }, m[0]));
       }
       last = m.index + m[0].length;
     }
@@ -153,49 +158,51 @@ function renderMasked(box, maskedPart) {
 
 function check(cls, ...kids) { return el("li", { class: cls }, el("span", {}, ...kids)); }
 
+function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
+
+// One short line per check. Counts only; the hidden words themselves are never listed (hover for details).
 function renderChecks() {
   const ul = $("checks");
   ul.replaceChildren();
   if (!S.text.trim()) return;
+  const add = (cls, head, text, title, ...extra) => {
+    const li = check(cls, el("b", {}, head + " "), text, ...extra);
+    if (title) li.title = title;
+    ul.append(li);
+  };
   const ruleN = new Set(S.rule.filter((s) => !S.revealed.has(s.text)).map((s) => s.text)).size;
-  const taskHidden = S.taskMode === "custom" ? (S.maskedTask.match(PH) || []).length : 0;
-  ul.append(check("ok", el("b", {}, "Rules: "), `${ruleN} email, phone, money, account or ID value${ruleN === 1 ? "" : "s"} hidden instantly.`));
+  add("ok", "Rules:", `${ruleN} hidden`, "Emails, phone numbers, money, account and ID numbers, found instantly by fixed rules.");
 
-  const n = S.names;
+  const n = S.names, foreign = visibleForeign();
   if (n.state === "running" || n.state === "waiting") {
-    ul.append(check("busy", el("b", {}, "On-device AI: "), S.warm ? "checking for names…" : "loading into memory (first time can take ~30 s), then checking for names…"));
+    add("busy", "On-device AI:", S.warm ? "checking names…" : "loading (first time ~30 s)…");
   } else if (n.state === "done") {
-    const scope = visibleForeign().length ? " (English parts only)" : "";
-    ul.append(check(scope ? "warn" : "ok", el("b", {}, "On-device AI: "), `${n.count} name${n.count === 1 ? "" : "s"}, compan${n.count === 1 ? "y" : "ies"} or address${n.count === 1 ? "" : "es"} hidden in ${(n.ms / 1000).toFixed(1)} s${scope}. Your text never left this computer.`));
-    for (const f of n.fixes) ul.append(check("warn", el("b", {}, "Fixed: "), `the model misread a name as "${f.from}", so "${f.to}" was hidden too.`));
-  } else if (n.state === "skipped") {
-    ul.append(check("bad", el("b", {}, "On-device AI: "), deviceText(S.device) + " Names were NOT checked automatically — read the preview and click any name to hide it."));
+    add(foreign.length ? "warn" : "ok", "On-device AI:", `${n.count} hidden · ${(n.ms / 1000).toFixed(1)} s${foreign.length ? " · English parts only" : ""}`,
+      "Names, companies and addresses found by Gemini Nano inside Chrome. Your text never left this computer.");
+    if (n.fixes.length) add("warn", "Fixed:", plural(n.fixes.length, "misread name", "misread names"),
+      n.fixes.map((f) => `"${f.from}" → hid "${f.to}"`).join("\n"));
   } else if (n.state === "error") {
-    ul.append(check("bad", el("b", {}, "On-device AI: "), `failed (${n.error}). Names were NOT checked — review the preview before sending.`));
+    add("bad", "On-device AI:", "check failed — confirm below before sending", String(n.error));
   }
 
   const ruleHits = S.custom.filter((c) => !S.revealed.has(c.text));
   if (ruleHits.length) {
-    const labels = [...new Set(ruleHits.map((c) => c.label))];
-    ul.append(check("ok", el("b", {}, "Your rules: "), `${new Set(ruleHits.map((c) => c.text.toLowerCase())).size} word${ruleHits.length === 1 ? "" : "s"} replaced with ${labels.map((l) => `"${l}"`).join(", ")}.`));
-    const clash = labels.filter((l) => occursIn(S.doc, l));
-    if (clash.length) ul.append(check("warn", el("b", {}, "Rule warning: "), `${clash.map((l) => `"${l}"`).join(", ")} already appear${clash.length === 1 ? "s" : ""} in your text, so the answer can't tell them apart. Pick a more unusual replacement word.`));
+    add("ok", "Your rules:", `${new Set(ruleHits.map((c) => c.text.toLowerCase())).size} replaced`);
+    const clash = [...new Set(ruleHits.map((c) => c.label))].filter((l) => occursIn(S.doc, l));
+    if (clash.length) add("warn", "Rule warning:", "a replacement word already appears in your text",
+      `${clash.join(", ")}: the answer can't tell the original and the replacement apart. Pick a more unusual word.`);
   }
-  const foreign = visibleForeign();
-  if (foreign.length) {
-    const shown = foreign.slice(0, 4).map((f) => `“${f}”`).join(", ") + (foreign.length > 4 ? ` and ${foreign.length - 4} more` : "");
-    ul.append(check("bad", el("b", {}, "Not English: "),
-      `Cloak can only find names in English, so it can't check ${shown}. Add every private word there to Your rules (or select it and press Hide selected text).`,
-      el("button", { class: "ghost", onclick: openRulesWith }, "Open Your rules")));
-  }
-  if (taskHidden) ul.append(check("ok", el("b", {}, "Your instruction: "), `${taskHidden} private value${taskHidden === 1 ? "" : "s"} hidden there too.`));
-  const sugg = visibleSuggestions();
+  const taskHidden = S.taskMode === "custom" ? (S.maskedTask.match(PH) || []).length : 0;
+  if (taskHidden) add("ok", "Your instruction:", `${taskHidden} hidden`);
+  if (foreign.length) add("bad", "Not English:", `${plural(foreign.length, "part", "parts")} can't be checked (red)`,
+    "Cloak can only find names in English. Click a red part to hide it or add it to your rules.",
+    el("button", { class: "ghost", onclick: openRulesWith }, "Open Your rules"));
   if (n.state !== "running" && n.state !== "waiting") {
-    if (sugg.length) ul.append(check("warn", el("b", {}, "Review: "), `${sugg.length} possible name${sugg.length === 1 ? " is" : "s are"} still visible (highlighted). Click to hide.`));
-    else ul.append(check("ok", el("b", {}, "Review: "), "nothing visible looks like a name."));
+    const sugg = visibleSuggestions();
+    add(sugg.length ? "warn" : "ok", "Review:", sugg.length ? `${plural(sugg.length, "possible name", "possible names")} highlighted` : "nothing looks like a name");
   }
-  if (S.revealed.size) ul.append(check("warn", el("b", {}, "You chose to send: "), [...S.revealed].join(", ")));
-  if (!navigator.onLine) ul.append(check("bad", el("b", {}, "Offline: "), "hiding still works on this computer; asking the cloud needs internet."));
+  if (S.revealed.size) add("warn", "Sent as-is:", `${S.revealed.size} you chose to show`, [...S.revealed].join(", "));
+  if (!navigator.onLine) add("bad", "Offline:", "hiding works; sending needs internet");
 }
 
 function deviceText(d) {
@@ -312,12 +319,20 @@ function renderAsk() {
   else note.textContent = `Only step 2 and the instruction are sent — ${S.map.size} value${S.map.size === 1 ? "" : "s"} replaced. The answer is restored here.`;
 }
 
+function renderCopy() {
+  const n = S.names.state;
+  const blocked = !S.text.trim() || n === "running" || n === "waiting" || S.splitError || (needsConfirm() && !S.confirmed);
+  $("copyprev").disabled = blocked;
+  $("copyprev").title = blocked && S.text.trim() ? "Available when the check is finished (and confirmed, if asked below)." : "Copy exactly what the cloud would receive";
+}
+
 function render() {
   renderDevice();
   renderGate();
   renderPreview();
   renderChecks();
   renderAsk();
+  renderCopy();
   $("counts").textContent = S.text.trim() ? `${S.map.size} hidden` : "";
 }
 
@@ -560,22 +575,65 @@ function choose(btn) {
 }
 $("presets").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) choose(b); });
 $("ask").addEventListener("click", ask);
-$("confirm").addEventListener("change", (e) => { S.confirmed = e.target.checked; renderAsk(); });
-document.addEventListener("selectionchange", () => {
+$("confirm").addEventListener("change", (e) => { S.confirmed = e.target.checked; renderAsk(); renderCopy(); });
+$("copyprev").addEventListener("click", async () => {
+  if ($("copyprev").disabled) return;
+  await navigator.clipboard.writeText(S.masked);
+  $("copyprev").textContent = "Copied";
+  setTimeout(() => { $("copyprev").textContent = "Copy"; }, 1500);
+});
+// ---------- select text in the preview -> hide it (once, as one of your words, or as a new word) ----------
+let menuWord = "";
+function hideAs(label) {
+  const w = menuWord;
+  closeMenu();
+  if (!w) return;
+  if (!label) { S.user.push({ text: w, type: guessType(w), by: "you" }); onInputChange(); return; }
+  let g = S.groups.find((x) => x.replace.trim() === label);
+  if (!g) { g = { replace: label, words: [], restore: true }; S.groups.push(g); }
+  if (!g.words.some((x) => x.toLowerCase() === w.toLowerCase())) g.words.push(w);
+  saveRules();
+  renderRules();
+  onInputChange();
+}
+function openMenu(word, rect) {
+  menuWord = word.trim();
+  if (!menuWord) return;
+  const menu = $("hidemenu");
+  $("menutitle").replaceChildren("Hide ", el("b", {}, `“${menuWord.length > 28 ? menuWord.slice(0, 27) + "…" : menuWord}”`));
+  const labels = validGroups(S.groups).map((g) => g.replace);
+  $("menulabels").replaceChildren(...(labels.length ? [el("span", { class: "fine" }, "or replace with one of your words:")] : []),
+    ...labels.map((l) => el("button", { onclick: () => hideAs(l) }, l)));
+  $("menunew").value = "";
+  menu.hidden = false;
+  const w = menu.offsetWidth || 260;
+  menu.style.left = `${Math.max(8, Math.min(rect.left + scrollX, innerWidth - w - 8))}px`;
+  menu.style.top = `${rect.bottom + scrollY + 6}px`;
+  $("menuauto").focus();
+}
+function closeMenu() { $("hidemenu").hidden = true; menuWord = ""; }
+$("menuauto").addEventListener("click", () => hideAs(null));
+const addNew = () => {
+  const v = $("menunew").value.trim();
+  if (!v || /\[\s*[A-Za-z]+_\d+\s*\]/.test(v) || v.toLowerCase() === menuWord.toLowerCase()) { $("menunew").focus(); return; }
+  hideAs(v);
+};
+$("menuadd").addEventListener("click", addNew);
+$("menunew").addEventListener("keydown", (e) => { if (e.key === "Enter") addNew(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+document.addEventListener("mousedown", (e) => { if (!$("hidemenu").hidden && !$("hidemenu").contains(e.target)) closeMenu(); });
+function selectionInPreview() {
   const sel = document.getSelection();
-  const inPreview = sel && !sel.isCollapsed && ($("preview").contains(sel.anchorNode) || $("taskpreview").contains(sel.anchorNode));
-  const t = inPreview ? sel.toString().trim() : "";
-  $("hidesel").disabled = !(t.length >= 2 && !/\[[A-Z]+_\d+\]/.test(t) && occursIn(S.doc, t));
-  $("hidesel").dataset.sel = t;
-});
-$("hidesel").addEventListener("mousedown", (e) => e.preventDefault()); // keep the selection
-$("hidesel").addEventListener("click", () => {
-  const t = $("hidesel").dataset.sel;
-  if (!t) return;
-  S.user.push({ text: t, type: guessType(t), by: "you" });
-  document.getSelection()?.removeAllRanges();
-  recompute();
-});
+  if (!sel || sel.isCollapsed) return null;
+  if (!$("preview").contains(sel.anchorNode) && !$("taskpreview").contains(sel.anchorNode)) return null;
+  const t = sel.toString().trim();
+  if (t.length < 2 || /\[[A-Z]+_\d+\]/.test(t) || !occursIn(S.doc, t)) return null;
+  return { text: t, rect: sel.getRangeAt(0).getBoundingClientRect() };
+}
+for (const id of ["preview", "taskpreview"]) {
+  $(id).addEventListener("mouseup", () => setTimeout(() => { const s = selectionInPreview(); if (s) openMenu(s.text, s.rect); }, 0));
+  $(id).addEventListener("keyup", (e) => { if (e.shiftKey) { const s = selectionInPreview(); if (s) openMenu(s.text, s.rect); } });
+}
 const net = () => { $("net").textContent = navigator.onLine ? "" : "Offline"; render(); };
 addEventListener("online", net);
 addEventListener("offline", net);

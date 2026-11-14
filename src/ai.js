@@ -11,10 +11,14 @@ import { getRemoteConfig, fetchAndActivate, getValue } from "firebase/remote-con
 const EN = [{ type: "text", languages: ["en"] }];
 
 export const DEFAULTS = {
+  // Plain lines, not JSON: 6x faster on a real Mac with the same accuracy. The parser also accepts the
+  // variants Nano produced in practice ("TYPE: ORG, Acme", items joined with "|").
   names_prompt:
-    "List every person's name, company or organization name, and street address in the text below. " +
-    "Write one per line as TYPE: value, where TYPE is PERSON, ORG or ADDRESS. Copy each value exactly as written. " +
-    "Do not list job titles or generic words. Output only the list.\n\nTEXT:\n{text}",
+    "List every person's name, company or organization name, and street address in the text below.\n" +
+    "Write one item per line, starting with its kind, exactly like this:\n" +
+    "PERSON: <name>\nORG: <name>\nADDRESS: <address>\n" +
+    "Copy each name exactly as written in the text. Do not list job titles, departments or generic words. " +
+    "Output only the list.\n\nTEXT:\n{text}",
   cloud_system:
     "The user's text contains placeholders such as [PERSON_1], [ORG_2], [MONEY_1] or [EMAIL_1]. " +
     "Each one stands for a real value that was hidden for privacy. Treat placeholders as the real values. " +

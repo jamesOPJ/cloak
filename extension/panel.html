@@ -32,12 +32,13 @@
   </section>
 
   <section class="step">
-    <div class="label"><b>2</b> What the cloud will see</div>
+    <div class="label spread"><span><b>2</b> What the cloud will see</span>
+      <button id="copyprev" class="ghost small" disabled title="Copy exactly what the cloud would receive">Copy</button></div>
     <div id="preview" class="preview empty" aria-live="polite">Paste text above to see the private version.</div>
     <div class="tools">
       <span class="toolbtns">
-        <button id="hidesel" class="ghost" disabled>Hide selected text</button>
         <button id="rulesbtn" class="ghost" aria-expanded="false" aria-controls="rules">Your rules</button>
+        <span class="fine">Tip: select any text above to hide it.</span>
       </span>
       <span id="counts" class="fine"></span>
     </div>
@@ -87,6 +88,15 @@
   <span id="net" class="fine"></span>
   <span class="fine">Your original text stays on this computer and is never saved. Only your rules are saved, in Chrome on this computer.</span>
 </footer>
+<div id="hidemenu" class="menu" hidden role="dialog" aria-label="Hide selected text">
+  <div class="menutitle" id="menutitle"></div>
+  <button id="menuauto" class="primary small">Hide it</button>
+  <div id="menulabels"></div>
+  <div class="menunew">
+    <input id="menunew" type="text" placeholder="New replacement word, e.g. Client B" aria-label="New replacement word">
+    <button id="menuadd" class="ghost small">Add</button>
+  </div>
+</div>
 </div>
 <script type="module" src="panel.js"></script>
 </body>
