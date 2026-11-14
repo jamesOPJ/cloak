@@ -46,6 +46,7 @@
       <div class="tools">
         <span class="toolbtns">
           <button id="rulesbtn" class="ghost" aria-expanded="false" aria-controls="rules">Your rules</button>
+          <button id="listsbtn" class="ghost" aria-expanded="false" aria-controls="lists">Lists</button>
           <span class="fine">Tip: select any text above to hide it.</span>
         </span>
         <span id="counts" class="fine"></span>
@@ -58,6 +59,36 @@
         </div>
         <div id="rulelist"></div>
         <button id="addrule" class="ghost">+ Add a rule</button>
+      </div>
+      <div id="lists" class="card rules lists" hidden>
+        <div class="rulehead">
+          <b>Lists</b>
+          <p class="fine">People, companies or projects you work with. Each entry gets its own placeholder, so the answer
+            puts back exactly the right one. Saved only in Chrome on this computer.</p>
+        </div>
+        <div id="listlist"></div>
+        <details id="importbox" class="importbox">
+          <summary>+ Import a list</summary>
+          <label>Paste a column from Excel or Google Sheets (one entry per line)
+            <textarea id="listpaste" rows="4" placeholder="Yi-Wen Chen&#10;Kevin Liu&#10;Grace Park"></textarea></label>
+          <div class="row start">
+            <span class="fine">or</span>
+            <label class="filebtn">Choose a CSV file<input type="file" id="listfile" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label>
+            <span id="listfilename" class="fine"></span>
+          </div>
+          <div class="row start">
+            <label>Type <select id="listkind">
+              <option value="people">People</option><option value="companies">Companies</option>
+              <option value="projects">Projects</option><option value="other">Other</option></select></label>
+            <label>Name <input type="text" id="listname" placeholder="e.g. Staff"></label>
+          </div>
+          <div id="listcolwrap" class="row start" hidden>
+            <label>Column <select id="listcol"></select></label>
+            <label class="r-restore"><input type="checkbox" id="listheader"> First row is a header</label>
+          </div>
+          <p id="listpreview" class="fine"></p>
+          <button id="listadd" class="ghost" disabled>Add list</button>
+        </details>
       </div>
     </div>
   </div>

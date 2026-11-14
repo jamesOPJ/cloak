@@ -4,6 +4,7 @@ import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
   droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
   parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes,
+  parseTable, looksLikeHeader, nameColumn, cleanEntries, validLists, listSpans, codeName, nameClusters,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -458,4 +459,78 @@ test("a labeled value keeps its label's type even when its shape looks like some
   const text = "Medical Record No. 0047815532; call (415) 555-0142.";
   const { masked } = mask(text, ruleSpans(text));
   assert.equal(masked, "Medical Record No. [ID_1]; call [PHONE_1].");
+});
+
+// ---------- lists ----------
+const STAFF = ["Mei Chen", "Kevin Liu", "Grace Park", "Will Turner", "Tom Becker", "Priya Raman", "Luis Fernandez", "Ana Souza", "Omar Haddad",
+  "Sara Kim", "Ivan Petrov", "Hana Sato", "Lena Vogel", "Raj Patel", "Nora Berg", "Diego Ruiz", "Yi-Wen Chen", "Chih-Hao Lin"];
+const people = (extra = {}) => [{ name: "Staff", kind: "people", entries: STAFF, ...extra }];
+
+test("lists: pasting a column keeps 'Chen, Yi-Wen' whole; Excel rows split on tabs; CSV quotes, semicolons and BOM", () => {
+  assert.deepEqual(parseTable("Chen, Yi-Wen\nLiu, Kevin\n\n"), [["Chen, Yi-Wen"], ["Liu, Kevin"]]);
+  assert.deepEqual(parseTable("Full Name\tEmail\nYi-Wen Chen\tyw@x.com\n"), [["Full Name", "Email"], ["Yi-Wen Chen", "yw@x.com"]]);
+  assert.deepEqual(parseTable('﻿id,name,email\r\n1,"Chen, Yi-Wen",a@b.c\r\n2,"Say ""Hi"" Ltd",d@e.f\r\n', "csv"),
+    [["id", "name", "email"], ["1", "Chen, Yi-Wen", "a@b.c"], ["2", 'Say "Hi" Ltd', "d@e.f"]]);
+  assert.deepEqual(parseTable("Name;City\nAcme GmbH;Berlin\n", "csv"), [["Name", "City"], ["Acme GmbH", "Berlin"]]);
+  const rows = parseTable("ID\tEmail\tFull Name\n7\ta@b.c\tYi-Wen Chen");
+  assert.equal(looksLikeHeader(rows[0]), true);
+  assert.equal(nameColumn(rows, true), 2);
+  assert.equal(looksLikeHeader(["Yi-Wen Chen"]), false);
+  assert.deepEqual(cleanEntries([" Mei  Chen ", "mei chen", "", "X", "[PERSON_1]", '"Acme"']), ["Mei Chen", "Acme"]);
+});
+
+test("lists: every entry gets its own placeholder, so a reordered answer restores exactly", () => {
+  const text = "Kevin Liu met Grace Park and Mei Chen. Grace Park will follow up.";
+  const { masked, map } = mask(text, listSpans(text, people()));
+  assert.equal(masked, "[PERSON_1] met [PERSON_2] and [PERSON_3]. [PERSON_2] will follow up.");
+  assert.equal(unmask("[PERSON_3] thanks [PERSON_1]; [PERSON_2] leads.", map), "Mei Chen thanks Kevin Liu; Grace Park leads.");
+});
+
+test("lists: name parts follow their person; a shared surname gets its own placeholder; 'Will' the verb stays", () => {
+  const text = "Dear Yi-Wen, as Yi-Wen Chen asked, Chen and Kevin will meet. Will you join Will Turner?";
+  const { masked, map } = mask(text, listSpans(text, people()));
+  assert.equal(masked, "Dear [PERSON_1], as [PERSON_1] asked, [PERSON_2] and [PERSON_3] will meet. Will you join [PERSON_4]?");
+  assert.equal(map.get("[PERSON_1]"), "Yi-Wen Chen");
+  assert.equal(map.get("[PERSON_2]"), "Chen"); // Mei Chen and Yi-Wen Chen share it: not guessed
+});
+
+test("lists: stable code names are the same in every text and restore to the full entry", () => {
+  const L = people({ stable: true, prefix: "Employee" });
+  assert.equal(codeName(validLists(L)[0], 16), "Employee-017");
+  const a = mask("Dear Yi-Wen, please call Kevin Liu.", listSpans("Dear Yi-Wen, please call Kevin Liu.", L));
+  const b = mask("YI-WEN CHEN is on leave.", listSpans("YI-WEN CHEN is on leave.", L));
+  assert.equal(a.masked, "Dear Employee-017, please call Employee-002.");
+  assert.equal(b.masked, "Employee-017 is on leave.");
+  assert.equal(unmask("Employee-017 and Employee-002 agreed.", a.map), "Yi-Wen Chen and Kevin Liu agreed.");
+});
+
+test("lists: one-word entries match as written (or ALL CAPS), multi-word entries in any case; same prefix twice is not reused", () => {
+  const L = [{ kind: "companies", entries: ["Apple", "Acme Corp"], stable: true, prefix: "Client" }, { kind: "projects", entries: ["Falcon"], stable: true, prefix: "client" }];
+  const text = "Apple and APPLE asked for apple pie; ACME CORP too. Falcon starts.";
+  const { masked } = mask(text, listSpans(text, L));
+  assert.equal(masked, "Client-001 and Client-001 asked for apple pie; Client-002 too. [PROJECT_1] starts.");
+});
+
+test("lists: a big list stays fast", () => {
+  const big = Array.from({ length: 5000 }, (_, i) => `Person${i} Surname${i % 700}`);
+  const text = SAMPLES.map((s) => s.text).join("\n").repeat(4) + " Person4999 Surname99 called.";
+  const t0 = performance.now();
+  const spans = listSpans(text, [{ kind: "people", entries: big }]);
+  const ms = performance.now() - t0;
+  assert.ok(spans.some((s) => s.text === "Person4999 Surname99"));
+  assert.ok(ms < 1500, `${Math.round(ms)} ms`);
+});
+
+test("rules: several different names in one rule are detected; spellings of one thing are not", () => {
+  assert.equal(nameClusters(["Acme Corp", "Acme", "ACME Inc."]).length, 1);
+  assert.equal(nameClusters(["IBM", "International Business Machines"]).length, 1);
+  assert.equal(nameClusters(["Project Falcon", "Falcon"]).length, 1);
+  assert.equal(nameClusters(["Yi-Wen Chen", "Kevin Liu", "Grace Park"]).length, 3);
+  assert.equal(nameClusters(["Yi-Wen Chen", "Mei Chen", "Kevin Liu"]).length, 2);
+});
+
+test("lists: a first name that is also an English word is not hidden on its own ('Hope you are well')", () => {
+  const text = "Hope you are well. Hope Davis called; Mark the date.";
+  const { masked } = mask(text, listSpans(text, [{ kind: "people", entries: ["Hope Davis", "Mark Olsen"] }]));
+  assert.equal(masked, "Hope you are well. [PERSON_1] called; Mark the date.");
 });

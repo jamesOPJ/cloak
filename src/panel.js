@@ -4,13 +4,14 @@ import {
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
   alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
   parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes, TOPIC_TYPES,
+  listSpans, validLists, parseTable, looksLikeHeader, nameColumn, cleanEntries, codeName, nameClusters, LIST_KINDS,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
 const PH = new RegExp(`\\[(${TYPES.join("|")})_(\\d+)\\]`, "g");
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const BY_LABEL = { rule: "a fixed rule", model: "on-device AI", repair: "on-device AI (misread name, fixed)", you: "you", custom: "your rule",
-  topic: "you (sensitive topic found on this computer)" };
+  topic: "you (sensitive topic found on this computer)", list: "your list" };
 const isTypePh = (k) => /^\[[A-Z]+_\d+\]$/.test(k);
 
 // Preview mode (panel.html?preview=consent|downloading|locked) shows the first-run screens on a computer
@@ -36,6 +37,7 @@ const S = {
   confirmed: false, // the user's explicit "I hid it myself" when Cloak could not check everything
   // sensitive topics (health, legal, unannounced deals, personal beliefs): offered for hiding, the user decides
   topicRule: [], topicModel: [], topicError: null, topicsKept: new Set(),
+  lists: [], list: [], // imported lists (saved) and the spans they produce in the current text
 };
 
 // Text the on-device check could not read (non-English letters) that is still visible to the cloud.
@@ -81,7 +83,7 @@ function el(tag, props = {}, ...kids) {
 }
 
 // ---------- state -> masked text ----------
-function allSpans() { return [...S.custom, ...S.rule, ...S.model, ...S.repair, ...S.user]; }
+function allSpans() { return [...S.custom, ...S.list, ...S.rule, ...S.model, ...S.repair, ...S.user]; }
 function recompute() {
   const spans = allSpans().filter((s) => !S.revealed.has(s.text) && !s.text.includes("\u2042"));
   const { masked, map, noRestore, pieces } = mask(S.doc, spans);
@@ -186,11 +188,11 @@ function renderMasked(box, maskedPart) {
       }, m[0]));
     } else {
       const variants = [...new Set(allSpans().filter((c) => c.label === m[0]).map((c) => c.text))];
-      const fromRule = S.custom.some((c) => c.label === m[0]);
+      const by = S.custom.some((c) => c.label === m[0]) ? "custom" : S.list.some((c) => c.label === m[0]) ? "list" : "you";
       box.append(el("button", {
-        class: "ph custom", dataset: { by: fromRule ? "custom" : "you" },
-        title: `${fromRule ? "Your rule" : "This text only"}. Click to see what it hides.`,
-        onclick: (e) => openReveal(variants, m[0], fromRule ? "custom" : "you", e.target.getBoundingClientRect()),
+        class: "ph custom", dataset: { by },
+        title: `${{ custom: "Your rule", list: "Your list (same code name every time)", you: "This text only" }[by]}. Click to see what it hides.`,
+        onclick: (e) => openReveal(variants, m[0], by, e.target.getBoundingClientRect()),
       }, m[0]));
     }
     last = m.index + m[0].length;
@@ -237,6 +239,16 @@ function renderChecks() {
 
   const ruleHits = S.custom.filter((c) => !S.revealed.has(c.text));
   if (ruleHits.length) add("ok", "Your rules:", `${new Set(ruleHits.map((c) => c.text.toLowerCase())).size} replaced`);
+  // count what really became a placeholder ("Chen" inside "Yi-Wen Chen" is not a separate one)
+  const listValues = new Set(S.list.map((c) => c.restoreTo || c.text));
+  const listHidden = [...S.map.values()].filter((v) => listValues.has(v)).length;
+  if (listHidden) add("ok", "Your lists:", `${listHidden} hidden, each with its own placeholder`);
+  for (const g of validGroups(S.groups)) {
+    const k = mixedNames(g);
+    if (k && g.words.some((w) => occursIn(S.doc, w)))
+      add("warn", "Rule warning:", `“${g.replace}” stands for ${k} different names`, MIXED_HELP,
+        el("button", { class: "ghost", onclick: () => ruleToList(S.groups.findIndex((x) => String(x.replace || "").trim() === g.replace)) }, "Make it a list"));
+  }
   {
     const inUse = [...new Set(allSpans().filter((c) => c.label && !S.revealed.has(c.text)).map((c) => c.label))];
     const clash = inUse.filter((l) => occursIn(S.doc, l));
@@ -487,6 +499,7 @@ function onInputChange(src) {
   S.confirmed = false;
   S.doc = [S.text, S.task, S.revise].join(SEP); // text first, so placeholders number in reading order
   S.custom = customSpans(S.doc, S.groups);
+  S.list = listSpans(S.doc, S.lists);
   S.rule = ruleSpans(S.doc);
   S.user = S.user.filter((s) => occursIn(S.doc, s.text));
   S.revealed = new Set([...S.revealed].filter((t) => occursIn(S.doc, t)));
@@ -731,9 +744,10 @@ $("gbtn").addEventListener("click", async () => {
 // ---------- user rules (saved in chrome.storage.local, never sent anywhere) ----------
 const store = globalThis.chrome?.storage?.local;
 let saveTimer;
-function saveRules() {
+function saveRules(now = false) {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => store?.set({ rules: S.groups }), 300);
+  if (now) store?.set({ rules: S.groups });
+  else saveTimer = setTimeout(() => store?.set({ rules: S.groups }), 300);
 }
 function splitWords(v) { return v.split(/[,\n]/).map((w) => w.trim()).filter(Boolean); }
 function ruleProblem(g) {
@@ -751,7 +765,11 @@ function renderRules() {
   list.replaceChildren();
   S.groups.forEach((g, i) => {
     const err = el("p", { class: "fine warn r-err" }, ruleProblem(g));
-    const update = () => { err.textContent = ruleProblem(g); $("rulesbtn").textContent = validGroups(S.groups).length ? `Your rules (${validGroups(S.groups).length})` : "Your rules"; saveRules(); onInputChange(); };
+    const mixText = el("span", {});
+    const mix = el("p", { class: "fine warn r-warn" }, mixText, el("button", { class: "ghost small r-tolist", onclick: () => ruleToList(i) }, "Make it a list"));
+    const showMix = () => { const k = mixedNames(g); mix.hidden = !k; mixText.textContent = k ? `These look like ${k} different names. ${MIXED_HELP}` : ""; };
+    showMix();
+    const update = () => { err.textContent = ruleProblem(g); showMix(); $("rulesbtn").textContent = validGroups(S.groups).length ? `Your rules (${validGroups(S.groups).length})` : "Your rules"; saveRules(); onInputChange(); };
     list.append(el("div", { class: "rule" },
       el("label", {}, "Replace with",
         el("input", { type: "text", class: "r-replace", value: g.replace, placeholder: "e.g. Client A", "aria-label": "Replacement word",
@@ -764,8 +782,8 @@ function renderRules() {
           el("input", { type: "checkbox", ...(g.restore !== false ? { checked: "" } : {}),
             onchange: (e) => { g.restore = e.target.checked; update(); } }),
           "Put the real word back in the answer"),
-        el("button", { class: "ghost small r-del", onclick: () => { S.groups.splice(i, 1); saveRules(); renderRules(); onInputChange(); } }, "Delete")),
-      err));
+        el("button", { class: "ghost small r-del", onclick: () => { S.groups.splice(i, 1); saveRules(true); renderRules(); onInputChange(); } }, "Delete")),
+      err, mix));
   });
   if (!S.groups.length) list.append(el("p", { class: "fine" }, "No rules yet. Example: replace “Acme Corp, Acme” with “Client A”."));
 }
@@ -778,6 +796,124 @@ function openRulesWith() {
   saveRules();
   $("rulelist").querySelectorAll(".r-replace")[S.groups.length - 1]?.focus();
 }
+// ---------- lists (saved in chrome.storage.local, never sent anywhere) ----------
+// A rule holding several different names: all become one word, so the answer can't tell them apart.
+const MIXED_HELP = "They all become one word, so the answer can't tell them apart, and only the first one is put back. Use a list: each entry gets its own placeholder.";
+function mixedNames(g) {
+  const n = nameClusters(g.words || []).length;
+  return n >= 3 ? n : 0;
+}
+let listSaveTimer;
+// Structural changes (add, delete, convert, switch) are saved at once; typing is saved 300 ms after the last key.
+function saveLists(now = true) {
+  clearTimeout(listSaveTimer);
+  if (now) store?.set({ lists: S.lists });
+  else listSaveTimer = setTimeout(() => store?.set({ lists: S.lists }), 300);
+}
+function ruleToList(i) {
+  const g = S.groups[i];
+  if (!g) return;
+  const kinds = g.words.map((w) => guessType(w));
+  const kind = kinds.filter((k) => k === "PERSON").length * 2 >= kinds.length ? "people" : kinds.filter((k) => k === "ORG").length * 2 >= kinds.length ? "companies" : "other";
+  S.lists.push({ name: g.replace, kind, entries: cleanEntries(g.words), stable: false, prefix: LIST_KINDS[kind].prefix });
+  S.groups.splice(i, 1);
+  saveRules(true); saveLists();
+  renderRules(); renderLists();
+  $("lists").hidden = false;
+  $("listsbtn").setAttribute("aria-expanded", "true");
+  onInputChange();
+}
+function renderLists() {
+  const n = validLists(S.lists).length;
+  $("listsbtn").textContent = n ? `Lists (${n})` : "Lists";
+  const box = $("listlist");
+  box.replaceChildren();
+  S.lists.forEach((L, i) => {
+    const changed = (redraw) => { saveLists(redraw); if (redraw) renderLists(); onInputChange(); };
+    // the example under the switch follows the prefix as you type (no redraw, so the box keeps focus)
+    const exSpan = el("span", {});
+    const showEx = () => {
+      const v = validLists(S.lists).find((x) => x.src === S.lists.indexOf(L)); // same check as the masking (two lists, one prefix)
+      const type = LIST_KINDS[L.kind]?.type || "HIDDEN";
+      if (!L.stable || !v) { exSpan.className = ""; exSpan.textContent = `Otherwise numbered per text: [${type}_1], [${type}_2]…`; return; }
+      if (!v.stable) { exSpan.className = "warn"; exSpan.textContent = "Another list already uses this code name, so this one is numbered per text."; return; }
+      const i = Math.max(0, v.entries.findIndex((e) => occursIn(S.doc.toLowerCase(), e.toLowerCase())));
+      exSpan.className = ""; exSpan.textContent = `e.g. “${v.entries[i]}” → ${codeName(v, i)} (numbers follow the list order)`;
+    };
+    showEx();
+    box.append(el("div", { class: "rule list" },
+      el("div", { class: "l-head" },
+        el("input", { type: "text", class: "l-name", value: L.name || "", placeholder: "List name", "aria-label": "List name",
+          oninput: (e) => { L.name = e.target.value; changed(false); } }),
+        el("select", { class: "l-kind", "aria-label": "Type", onchange: (e) => { L.kind = e.target.value; L.prefix = LIST_KINDS[L.kind].prefix; changed(true); } },
+          ...Object.entries(LIST_KINDS).map(([k, d]) => el("option", { value: k, ...(L.kind === k ? { selected: "" } : {}) }, d.label))),
+        el("span", { class: "l-count" }, `${(L.entries || []).length} entries`),
+        el("button", { class: "ghost small l-del", onclick: () => { S.lists.splice(i, 1); changed(true); } }, "Delete")),
+      el("label", { class: "l-stable" },
+        el("input", { type: "checkbox", class: "l-stablebox", ...(L.stable ? { checked: "" } : {}), onchange: (e) => { L.stable = e.target.checked; changed(true); } }),
+        "Same code name every time",
+        L.stable ? el("input", { type: "text", class: "l-prefix", value: L.prefix || LIST_KINDS[L.kind]?.prefix || "Item", "aria-label": "Code name prefix",
+          oninput: (e) => { L.prefix = e.target.value; changed(false); showEx(); } }) : null,
+        exSpan),
+      el("details", { class: "l-entries" }, el("summary", {}, "Show and edit entries"),
+        el("textarea", { rows: "6", class: "l-text", "aria-label": "Entries, one per line",
+          oninput: (e) => { L.entries = cleanEntries(e.target.value.split("\n")); changed(false); } }, (L.entries || []).join("\n")))));
+  });
+  if (!S.lists.length) box.append(el("p", { class: "fine" }, "No lists yet. Paste a column of names below, or choose a CSV file."));
+}
+// import: paste or CSV -> pick a column -> entries
+const IMP = { rows: [], header: false, col: 0 };
+function setImport(rows) {
+  IMP.rows = rows;
+  IMP.header = looksLikeHeader(rows[0]);
+  IMP.col = nameColumn(rows, IMP.header);
+  renderImport();
+}
+function importEntries() {
+  return cleanEntries(IMP.rows.slice(IMP.header ? 1 : 0).map((r) => r[IMP.col]));
+}
+function renderImport() {
+  const cols = Math.max(0, ...IMP.rows.map((r) => r.length));
+  $("listcolwrap").hidden = !IMP.rows.length || (cols < 2 && !IMP.header && !looksLikeHeader(IMP.rows[0]));
+  $("listheader").checked = IMP.header;
+  $("listcol").replaceChildren(...Array.from({ length: cols }, (_, i) =>
+    el("option", { value: String(i), ...(i === IMP.col ? { selected: "" } : {}) },
+      IMP.header ? IMP.rows[0][i] || `Column ${i + 1}` : `Column ${i + 1}: ${IMP.rows[0]?.[i] || ""}`)));
+  const got = importEntries();
+  $("listpreview").textContent = !IMP.rows.length ? "" : got.length
+    ? `${got.length} entr${got.length === 1 ? "y" : "ies"}: ${got.slice(0, 4).join(", ")}${got.length > 4 ? ", …" : ""}` : "No entries found in that column.";
+  $("listadd").disabled = !got.length;
+}
+$("listpaste").addEventListener("input", (e) => { $("listfilename").textContent = ""; setImport(parseTable(e.target.value)); });
+$("listfile").addEventListener("change", async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  if (f.size > 5e6) { $("listpreview").textContent = "That file is too big (5 MB at most)."; return; }
+  $("listpaste").value = "";
+  $("listfilename").textContent = f.name;
+  if (!$("listname").value.trim()) $("listname").value = f.name.replace(/\.[^.]+$/, "");
+  setImport(parseTable(await f.text(), /\.csv$/i.test(f.name) ? "csv" : null));
+  e.target.value = "";
+});
+$("listheader").addEventListener("change", (e) => { IMP.header = e.target.checked; IMP.col = Math.min(IMP.col, Math.max(0, ...IMP.rows.map((r) => r.length)) - 1); renderImport(); });
+$("listcol").addEventListener("change", (e) => { IMP.col = Number(e.target.value); renderImport(); });
+$("listadd").addEventListener("click", () => {
+  const entries = importEntries();
+  if (!entries.length) return;
+  const kind = $("listkind").value;
+  S.lists.push({ name: $("listname").value.trim() || LIST_KINDS[kind].label, kind, entries, stable: false, prefix: LIST_KINDS[kind].prefix });
+  $("listpaste").value = ""; $("listname").value = ""; $("listfilename").textContent = "";
+  setImport([]);
+  $("importbox").open = false;
+  saveLists(); renderLists(); onInputChange();
+});
+$("listsbtn").addEventListener("click", () => {
+  const open = $("lists").hidden;
+  $("lists").hidden = !open;
+  $("listsbtn").setAttribute("aria-expanded", String(open));
+  if (open && !S.lists.length) $("importbox").open = true;
+});
+
 $("rulesbtn").addEventListener("click", () => {
   const open = $("rules").hidden;
   $("rules").hidden = !open;
@@ -790,12 +926,14 @@ $("addrule").addEventListener("click", () => {
 });
 async function loadRules() {
   try {
-    const got = (await store?.get(["rules", "instructions"])) || {};
+    const got = (await store?.get(["rules", "instructions", "lists"])) || {};
     S.groups = got.rules || [];
     S.saved = got.instructions || [];
-  } catch { S.groups = []; S.saved = []; }
+    S.lists = got.lists || [];
+  } catch { S.groups = []; S.saved = []; S.lists = []; }
   renderSaved();
   renderRules();
+  renderLists();
   onInputChange();
 }
 
@@ -857,7 +995,7 @@ function hideAs(choice) {
     let g = S.groups.find((x) => x.replace.trim() === choice.label);
     if (!g) { g = { replace: choice.label, words: [], restore: true }; S.groups.push(g); }
     if (!g.words.some((x) => x.toLowerCase() === w.toLowerCase())) g.words.push(w);
-    saveRules();
+    saveRules(true);
     renderRules();
   } else {
     S.user.push({ text: w, type: "CUSTOM", label: choice.label, restore: true, by: "you" });

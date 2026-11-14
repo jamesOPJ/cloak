@@ -651,6 +651,91 @@ try {
       : fail(`retry: warning still shown=${w2}, body has request=${/Include every/.test(retryBody)}`);
     await dp.close();
   }
+  // Lists: an imported roster, each entry its own placeholder; an answer that reorders people restores exactly.
+  if (useFake && !startDownload) {
+    const lp = await browser.newPage();
+    await lp.setViewport({ width: narrow ? 420 : 1280, height: 900 });
+    await lp.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES, "available");
+    await lp.setRequestInterception(true);
+    const sentL = [];
+    const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "*" };
+    lp.on("request", (req) => {
+      if (!/generateContent/.test(req.url())) return req.continue();
+      if (req.method() === "OPTIONS") return req.respond({ status: 204, headers: CORS });
+      const body = req.postData() || "";
+      sentL.push(body);
+      let t = ""; try { t = JSON.parse(body).contents[0].parts[0].text; } catch { /* empty */ }
+      const phs = [...new Set(t.split("\n---\n").pop().match(/\[PERSON_\d+\]|Employee-\d+/g) || [])].reverse();
+      req.respond({ status: 200, contentType: "application/json", headers: CORS,
+        body: JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: `Reverse order: ${phs.join(" / ")}.` }] }, finishReason: "STOP", index: 0 }] }) });
+    });
+    const lw = (fn, arg) => lp.waitForFunction(fn, { polling: 250, timeout: 30000 }, arg);
+    const lpv = () => lp.evaluate(() => [...document.querySelectorAll("#rows .pv")].map((e) => e.textContent).join(""));
+    const lchecks = () => lp.$eval("#checks", (e) => e.textContent);
+    const type = (sel, v) => lp.evaluate((q, x) => { const e = document.querySelector(q); e.value = x; e.dispatchEvent(new Event("input")); }, sel, v);
+    await lp.goto(`chrome-extension://${id}/panel.html`);
+    await lw(() => !document.getElementById("app").hidden);
+    await lp.evaluate(() => document.getElementById("listsbtn").click());
+    await type("#listpaste", "Full Name\tEmail\nYi-Wen Chen\tyw@x.com\nKevin Liu\tkl@x.com\nGrace Park\tgp@x.com\nMei Chen\tmc@x.com");
+    const imp = await lp.evaluate(() => ({ open: document.getElementById("importbox").open, col: document.getElementById("listcol").selectedOptions[0]?.textContent,
+      header: document.getElementById("listheader").checked, preview: document.getElementById("listpreview").textContent, colShown: document.getElementById("listcolwrap").checkVisibility() }));
+    (imp.open && imp.colShown && imp.col === "Full Name" && imp.header && /^4 entries: Yi-Wen Chen, Kevin Liu, Grace Park, Mei Chen$/.test(imp.preview))
+      ? pass(`list import: Excel paste -> header found, "Full Name" column picked, ${imp.preview}`) : fail(`list import: ${JSON.stringify(imp)}`);
+    await type("#listname", "Staff");
+    await lp.evaluate(() => document.getElementById("listadd").click());
+    await type("#task", "List the people.");
+    await type("#text", "Dear Yi-Wen, Kevin Liu and Grace Park will review it with Yi-Wen Chen. Mei Chen supports.");
+    await lw(() => !document.getElementById("ask").disabled);
+    const pv1 = await lpv(), c1 = await lchecks();
+    const LNAMES = ["Yi-Wen", "Kevin Liu", "Grace Park", "Mei Chen"];
+    (!LNAMES.some((n) => pv1.includes(n)) && /Your lists: 4 hidden/.test(c1) && /^Dear \[PERSON_1\], \[PERSON_2\] and \[PERSON_3\] will review it with \[PERSON_1\]\. \[PERSON_4\] supports\.$/.test(pv1))
+      ? pass(`each list entry gets its own placeholder, "Yi-Wen" shares Yi-Wen Chen's: "${pv1}"`) : fail(`list preview: ${pv1} / ${c1}`);
+    await lp.evaluate(() => document.getElementById("ask").click());
+    await lw(() => !document.getElementById("result").hidden);
+    const ans = await lp.evaluate(() => [...document.querySelectorAll("#anrows .dt.r")].map((e) => e.textContent).join(""));
+    ans.includes("Reverse order: Mei Chen / Grace Park / Kevin Liu / Yi-Wen Chen.")
+      ? pass(`an answer that reorders the people restores each one exactly: "${ans.trim()}"`) : fail(`list restore: ${ans}`);
+    // stable code names
+    await lp.evaluate(() => document.querySelector("#listlist .l-stablebox").click());
+    await type("#listlist .l-prefix", "Employee");
+    await type("#text", "Dear Yi-Wen, Kevin Liu and Grace Park will review it with Yi-Wen Chen. Mei Chen supports. ");
+    await lw(() => !document.getElementById("ask").disabled);
+    const pv2 = await lpv();
+    pv2.startsWith("Dear Employee-001, Employee-002 and Employee-003 will review it with Employee-001. Employee-004 supports.")
+      ? pass(`same code name every time: "${pv2.trim()}"`) : fail(`stable code names: ${pv2}`);
+    // a rule that mixes several people -> warning -> one click turns it into a list
+    await lp.evaluate(() => { document.getElementById("rulesbtn").click(); document.getElementById("addrule").click(); });
+    await type("#rulelist .rule:last-child .r-replace", "Team");
+    await type("#rulelist .rule:last-child .r-words", "Ana Souza, Omar Haddad, Hana Sato");
+    await type("#text", "Ana Souza and Hana Sato joined.");
+    await lw(() => /Rule warning/.test(document.getElementById("checks").textContent));
+    const c3 = await lchecks();
+    const editorWarn = await lp.evaluate(() => document.querySelector("#rulelist .rule:last-child .r-warn")?.checkVisibility());
+    (/“Team” stands for 3 different names/.test(c3) && editorWarn) ? pass("a rule holding 3 different names is flagged (checks + rule editor)") : fail(`mixed rule: ${c3} / editor ${editorWarn}`);
+    const rulesBefore = await lp.$eval("#rulesbtn", (b) => Number((b.textContent.match(/\d+/) || [0])[0]));
+    await lp.evaluate(() => [...document.querySelectorAll("#checks button")].find((b) => b.textContent === "Make it a list").click());
+    await lw(() => /Lists \(2\)/.test(document.getElementById("listsbtn").textContent));
+    const after = await lp.evaluate(() => ({ rules: document.getElementById("rulesbtn").textContent, pv: [...document.querySelectorAll("#rows .pv")].map((e) => e.textContent).join("") }));
+    (Number((after.rules.match(/\d+/) || [0])[0]) === rulesBefore - 1 && /^\[PERSON_1\] and \[PERSON_2\] joined\.$/.test(after.pv))
+      ? pass(`'Make it a list' moves the rule into a list: "${after.pv}"`) : fail(`rule->list: ${JSON.stringify(after)}`);
+    const lp2 = await browser.newPage();
+    await lp2.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES, "available");
+    await lp2.goto(`chrome-extension://${id}/panel.html`);
+    await lp2.waitForFunction(() => /Lists \(2\)/.test(document.getElementById("listsbtn").textContent), { polling: 250, timeout: 10000 })
+      .then(() => pass("lists are still there in a new panel (saved in Chrome on this computer)"), () => fail("lists not saved"));
+    await lp2.close();
+    const leakedL = [...LNAMES, "Ana Souza", "Hana Sato", "Yi-Wen Chen"].filter((n) => sentL.some((b) => b.includes(n)));
+    leakedL.length ? fail(`list names sent to the cloud: ${leakedL.join(", ")}`) : pass(`0 list names in ${sentL.length} cloud request(s)`);
+    // clean up so later panels start without lists
+    while (await lp.evaluate(() => { const b = document.querySelector("#listlist .l-del"); b?.click(); return !!b; }));
+    await new Promise((r) => setTimeout(r, 600));
+    await lp.close();
+  }
+  // the lists card itself must be readable too
+  await page.evaluate(() => { document.getElementById("listsbtn").click(); document.getElementById("importbox").open = true; });
+  await checkContrast("with Lists open");
+  await page.evaluate(() => document.getElementById("listsbtn").click());
+
   await checkHiddenInvariant("at the end");
   await checkContrast("at the end (answer shown)");
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`);

@@ -138,6 +138,24 @@ footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 10px 0 4p
 .rule .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .rule .r-restore { display: flex; align-items: center; gap: 6px; grid-template-columns: none; }
 .rule .r-err { margin: 0; }
+/* lists */
+.lists select, .importbox select { font: inherit; font-size: 13px; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+.rule .row.start, .importbox .row.start { justify-content: flex-start; flex-wrap: wrap; }
+.importbox { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 8px; }
+.importbox summary { cursor: pointer; font-size: 13px; color: var(--ink); }
+.importbox[open] summary { margin-bottom: 4px; }
+.importbox label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.importbox .row label { display: flex; align-items: center; gap: 6px; }
+.importbox textarea, .importbox input[type=text], .rule .l-prefix { font-size: 13px; padding: 6px 8px; min-height: 0; }
+.filebtn { display: inline-flex !important; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; cursor: pointer; color: var(--ink) !important; font-size: 12.5px; }
+.rule .l-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rule .l-head input[type=text] { flex: 1 1 140px; }
+.rule .l-count { font-size: 12.5px; color: var(--muted); }
+.rule .l-stable { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+.rule .l-prefix { width: 120px; }
+.rule .l-entries summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+.rule .l-entries textarea { width: 100%; margin-top: 6px; }
+.rule .r-warn { margin: 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .ph.custom { background: transparent; color: var(--ink); border: 1.5px solid var(--navy); font-family: inherit; font-size: 12px; }
 .confirm { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 0 0 10px; padding: 8px 10px;
   border: 1px solid var(--red); border-radius: 8px; background: var(--card); }

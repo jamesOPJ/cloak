@@ -3,7 +3,7 @@
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB", "SECRET", "USER", "HOST", "HEALTH", "LEGAL", "DEAL", "PRIVATE", "HIDDEN"];
+export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB", "SECRET", "USER", "HOST", "HEALTH", "LEGAL", "DEAL", "PRIVATE", "PROJECT", "HIDDEN"];
 // "CUSTOM" spans come from the user's own rules and carry their replacement word in `label`.
 
 // Fixed-format detectors: cheap, deterministic, never leave the device.
@@ -406,7 +406,7 @@ export function mask(text, spans) {
       if (s.label) ph = s.label;
       else { counters[s.type] = (counters[s.type] || 0) + 1; ph = `[${s.type}_${counters[s.type]}]`; }
       phOfValue.set(key, ph);
-      if (!map.has(ph)) map.set(ph, s.text); // a user word restores to the first variant that appears
+      if (!map.has(ph)) map.set(ph, s.restoreTo || s.text); // a user word restores to the first variant that appears
       if (s.label && s.restore === false) noRestore.add(ph);
     }
     masked += text.slice(last, a) + ph;
@@ -590,7 +590,7 @@ const KIND_NAME = { PERSON: ["name", "names"], ORG: ["organisation", "organisati
   ID: ["ID number", "ID numbers"], ADDRESS: ["address", "addresses"], DOB: ["date of birth", "dates of birth"],
   SECRET: ["password or code", "passwords or codes"], USER: ["username", "usernames"], HOST: ["server address", "server addresses"],
   HEALTH: ["health detail", "health details"], LEGAL: ["legal detail", "legal details"], DEAL: ["unannounced business detail", "unannounced business details"],
-  PRIVATE: ["personal belief or status", "personal beliefs or statuses"], HIDDEN: ["hidden item", "hidden items"], CUSTOM: ["word from your rules", "words from your rules"] };
+  PRIVATE: ["personal belief or status", "personal beliefs or statuses"], PROJECT: ["project name", "project names"], HIDDEN: ["hidden item", "hidden items"], CUSTOM: ["word from your rules", "words from your rules"] };
 export function describeTypes(types) {
   return describeDropped(types.map((t) => `[${t}_1]`));
 }
@@ -702,4 +702,143 @@ export function uncoveredIn(doc, t, pieces) {
     }
   }
   return false;
+}
+
+// ---------- lists: imported people, companies, projects ----------
+// Unlike "Your rules" (many words -> ONE word, for variants of the same thing), every list entry is its own
+// value: it gets its own placeholder, so the answer is restored to exactly the right entry.
+export const LIST_KINDS = {
+  people: { type: "PERSON", prefix: "Person", label: "People" },
+  companies: { type: "ORG", prefix: "Company", label: "Companies" },
+  projects: { type: "PROJECT", prefix: "Project", label: "Projects" },
+  other: { type: "HIDDEN", prefix: "Item", label: "Other" },
+};
+export const MAX_LIST = 5000;
+
+// Pasted cells (Excel/Sheets copy = tab-separated) or a CSV/TSV file -> rows of cells. Quoted cells may hold
+// commas, tabs and newlines. A pasted column is never split on commas: "Chen, Yi-Wen" is one name.
+export function parseTable(raw, fileType = null) {
+  const text = String(raw || "").replace(/^﻿/, "").replace(/\r\n?/g, "\n");
+  let d = "\t";
+  if (fileType === "csv") {
+    const first = text.split("\n").find((l) => l.trim()) || "";
+    d = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ";" : ",";
+  }
+  const rows = [];
+  let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c;
+    } else if (c === '"' && !cell.trim()) { q = true; cell = ""; }
+    else if (c === d) { row.push(cell); cell = ""; }
+    else if (c === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.map((r) => r.map((c) => c.replace(/\s+/g, " ").trim())).filter((r) => r.some(Boolean));
+}
+const HEADER = /^(?:(?:full|first|last|display|legal|company|client|customer|vendor|supplier|project|employee|staff|contact|account)[ _-]?)?(?:names?|company|companies|clients?|customers?|vendors?|suppliers?|organi[sz]ations?|employees?|staff|projects?|contacts?|person|people|e-?mail|phone|title|department|id|no\.?|#)$/i;
+export function looksLikeHeader(row) {
+  return (row || []).some((c) => HEADER.test(c));
+}
+// Which column holds the names: the first one with a name-like header, else the first column.
+export function nameColumn(rows, header) {
+  if (header && rows[0]) {
+    const i = rows[0].findIndex((c) => /name|company|client|customer|vendor|supplier|organi|employee|staff|project|person|people|contact/i.test(c) && !/e-?mail|phone|id\b/i.test(c));
+    if (i >= 0) return i;
+  }
+  return 0;
+}
+export function cleanEntries(values) {
+  const out = [], seen = new Set();
+  for (const v of values) {
+    const t = String(v ?? "").replace(/\s+/g, " ").trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
+    if (t.length < 2 || PH_SHAPE.test(t) || seen.has(t.toLowerCase())) continue;
+    seen.add(t.toLowerCase());
+    out.push(t);
+    if (out.length >= MAX_LIST) break;
+  }
+  return out;
+}
+export function validLists(lists) {
+  const prefixes = new Set();
+  return (lists || []).map((L, src) => {
+    const kind = LIST_KINDS[L?.kind] ? L.kind : "other";
+    let prefix = String(L?.prefix || LIST_KINDS[kind].prefix).trim().replace(/[^\p{L}\p{N} _-]/gu, "") || LIST_KINDS[kind].prefix;
+    let stable = !!L?.stable;
+    // two lists with the same code-name prefix would give two people the same code name: the later one numbers [TYPE_n]
+    if (stable && prefixes.has(prefix.toLowerCase())) stable = false;
+    if (stable) prefixes.add(prefix.toLowerCase());
+    return { name: String(L?.name || "").trim(), kind, prefix, stable, entries: cleanEntries(L?.entries || []), src };
+  }).filter((L) => L.entries.length);
+}
+export const codeName = (L, i) => `${L.prefix}-${String(i + 1).padStart(Math.max(3, String(L.entries.length).length), "0")}`;
+
+// English words that are also first names or surnames: never hidden on their own as a PART of a name
+// ("Will" from "Will Turner" would hide every "Will you ..."). The full name is still hidden.
+const NAME_WORDS = new Set(("will may mark grace bill rose june art hope faith joy young long king price little brown white green " +
+  "black page hall wood ward rich summer august victor gene don sue pat ray rob bob ben dawn ivy holly lily olive ruby amber pearl " +
+  "chase hunter baker carter cook mason miller parker porter fisher taylor turner walker bishop knight major rich frank earnest " +
+  "sterling penny honey sunny star river stone guy jack jean max sky lane love").split(" "));
+function personParts(entry) {
+  const parts = [];
+  for (const w of entry.split(/[\s,]+/)) {
+    const t = w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
+    if (t.length < 3 || NOT_NAME.has(t) || COMMON_WORDS.has(t) || COMMON_CAPS.has(t) || NAME_WORDS.has(t.toLowerCase()) || STOP.has(t.toLowerCase())) continue;
+    if (!parts.includes(t)) parts.push(t);
+  }
+  return parts.length > 1 ? parts : []; // a one-word entry is matched as itself
+}
+// All casings of a value as it appears in the text. Several words: any case ("ACME CORP"); one word or a
+// name part: as written or ALL CAPS only, so a list entry "Apple" never hides "apple pie".
+function findCasings(text, lower, value, part) {
+  if (!lower.includes(value.toLowerCase())) return [];
+  const anyCase = !part && /\s/.test(value.trim());
+  const pre = /^[\p{L}\p{N}]/u.test(value) ? "(?<![\\p{L}\\p{N}])" : "";
+  const post = /[\p{L}\p{N}]$/u.test(value) ? "(?![\\p{L}\\p{N}])" : "";
+  const re = new RegExp(pre + escapeRe(value) + post, anyCase ? "giu" : "gu");
+  const out = new Set();
+  for (const m of text.matchAll(re)) out.add(m[0]);
+  if (!anyCase && value !== value.toUpperCase())
+    for (const m of text.matchAll(new RegExp(pre + escapeRe(value.toUpperCase()) + post, "gu"))) out.add(m[0]);
+  return [...out];
+}
+export function listSpans(text, lists) {
+  const out = [], lower = text.toLowerCase();
+  for (const L of validLists(lists)) {
+    const { type } = LIST_KINDS[L.kind];
+    const owner = new Map(); // name part -> entry index, or -1 when two entries share it ("Chen")
+    if (type === "PERSON") L.entries.forEach((e, i) => personParts(e).forEach((p) => owner.set(p, owner.has(p) && owner.get(p) !== i ? -1 : i)));
+    const firstCasing = new Map(); // entry index -> how it first appears, so other casings and parts share its placeholder
+    const add = (t, i, isPart) => {
+      if (L.stable && i >= 0) return out.push({ text: t, type: "CUSTOM", label: codeName(L, i), restore: true, restoreTo: L.entries[i], by: "list" });
+      if (i < 0) return out.push({ text: t, type, by: "list" });
+      if (!firstCasing.has(i) && !isPart) { firstCasing.set(i, t); return out.push({ text: t, type, by: "list" }); }
+      out.push({ text: t, type, by: "list", sameAs: firstCasing.get(i) || L.entries[i] });
+    };
+    L.entries.forEach((e, i) => findCasings(text, lower, e, false).forEach((t) => add(t, i, false)));
+    for (const [p, i] of owner) findCasings(text, lower, p, true).forEach((t) => add(t, i, true));
+  }
+  return out;
+}
+
+// "Your rules" are many words -> one word, meant for spellings of the SAME thing. A rule holding several
+// different names makes the answer ambiguous (restoring puts back only the first). Words that share a word
+// ("Acme", "Acme Corp") or are an acronym of each other ("IBM") count as one thing.
+export function nameClusters(words) {
+  const ws = [...new Set((words || []).map((w) => String(w).trim()).filter(Boolean))];
+  const tokens = ws.map((w) => new Set(w.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t.length >= 3 && !STOP.has(t) && !COMMON_WORDS.has(t[0].toUpperCase() + t.slice(1)))));
+  const initials = (w) => w.split(/[\s.&-]+/).filter((x) => /^[A-Z]/.test(x)).map((x) => x[0]).join("");
+  const parent = ws.map((_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < ws.length; i++)
+    for (let j = i + 1; j < ws.length; j++) {
+      const share = [...tokens[i]].some((t) => tokens[j].has(t));
+      const acro = (a, b) => /^[A-Z]{2,}$/.test(a.replace(/\./g, "")) && initials(b).startsWith(a.replace(/\./g, ""));
+      if (share || acro(ws[i], ws[j]) || acro(ws[j], ws[i])) parent[find(i)] = find(j);
+    }
+  const groups = new Map();
+  ws.forEach((w, i) => { const r = find(i); groups.set(r, [...(groups.get(r) || []), w]); });
+  return [...groups.values()];
 }
