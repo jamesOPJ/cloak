@@ -534,3 +534,15 @@ test("lists: a first name that is also an English word is not hidden on its own 
   const { masked } = mask(text, listSpans(text, [{ kind: "people", entries: ["Hope Davis", "Mark Olsen"] }]));
   assert.equal(masked, "Hope you are well. [PERSON_1] called; Mark the date.");
 });
+
+test("amounts with a unit word are hidden whole ('$2.4 million' once leaked as an unmatchable '$2.4 m')", () => {
+  const text = "We will settle for about $2.4 million, buy it for $38M, raise €1.2 billion and EUR 3 million, pay $15k.";
+  const { masked } = mask(text, ruleSpans(text));
+  assert.equal(masked, "We will settle for about [MONEY_1], buy it for [MONEY_2], raise [MONEY_3] and [MONEY_4], pay [MONEY_5].");
+});
+
+test("every value a rule finds can really be replaced (a value that is not a whole word would silently stay visible)", () => {
+  const extra = "Costs $2.4 million or $38mn; ref ABC-1234x; call 555-123-4567ext; id A123456789B.";
+  for (const text of [...SAMPLES.map((s) => s.text), extra])
+    for (const s of ruleSpans(text)) assert.ok(occursIn(text, s.text), `${s.type}:${s.text} can't be masked in: ${text.slice(0, 80)}`);
+});

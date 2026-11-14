@@ -32,8 +32,8 @@ const RULES = [
   // international numbers always start with "+": +886 938-271-604, +44 20 7946 0958
   ["PHONE", /\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s.-]\d{2,4}){1,4}\b/g],
   ["PHONE", new RegExp(LABEL("Mobile|Mob|Phone|Tel|Telephone|Cell|Fax|Ext|Extension") + "\\+?\\d(?:[\\d().-]|\\s(?=[\\d(]))*\\d" + ")", "gi")],
-  ["MONEY", /[$€£¥₹]\s?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:k|K|m|M|million|billion))?|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|EUR|GBP|JPY|CHF|TWD|NTD|HKD|SGD|CNY|INR)\b/g],
-  ["MONEY", new RegExp(`\\b(?:${CUR})\\s?\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?(?:\\s?(?:k|K|m|M|million|billion)\\b)?`, "g")], // "EUR 48,200"
+  ["MONEY", /[$€£¥₹]\s?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:million|billion|thousand|mn|bn|k|K|m|M|B)\b)?|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|EUR|GBP|JPY|CHF|TWD|NTD|HKD|SGD|CNY|INR)\b/g],
+  ["MONEY", new RegExp(`\\b(?:${CUR})\\s?\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?(?:\\s?(?:million|billion|thousand|mn|bn|k|K|m|M|B)\\b)?`, "g")], // "EUR 48,200"
   // ---- national and tax IDs (before ACCOUNT so a 12-digit Aadhaar is called an ID) ----
   ["ID", /\b(?!000|666)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g],                     // US SSN / ITIN
   ["ID", /\b\d{2}-\d{7}\b/g],                                                    // US EIN
@@ -209,8 +209,15 @@ export function ruleSpans(text) {
   for (const [type, re, keep] of RULES) {
     re.lastIndex = 0;
     for (const m of text.matchAll(re)) {
-      const t = (m.groups?.v ?? m[0]).trim();
+      let t = (m.groups?.v ?? m[0]).trim();
       const labeled = m.groups?.v !== undefined;
+      if (t && !occursIn(text, t)) {
+        // mask() replaces whole words only: "$2.4 m" inside "$2.4 million" would have been skipped and leaked
+        let a = m.index + m[0].lastIndexOf(t), b = a + t.length;
+        while (a > 0 && /[A-Za-z0-9]/.test(text[a - 1]) && /[A-Za-z0-9]/.test(text[a])) a--;
+        while (b < text.length && /[A-Za-z0-9]/.test(text[b]) && /[A-Za-z0-9]/.test(text[b - 1])) b++;
+        t = text.slice(a, b);
+      }
       if (t.length < 3 || (keep && !keep(t))) continue;
       if (type === "SECRET") {
         // "token = None", "SECRET=$FROM_VAULT", "the token: was revoked", 'PIN 4321",' in quoted prose
