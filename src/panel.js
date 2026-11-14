@@ -121,10 +121,10 @@ function renderMasked(box, maskedPart) {
           onclick: () => { S.revealed.delete(m[0]); recompute(); } }, m[0]));
       } else if (kind === "sug") {
         out.push(el("span", { class: "sug", title: "Looks like a name and is still visible. Click to hide it.",
-          onclick: (e) => openMenu(m[0], e.target.getBoundingClientRect()) }, m[0]));
+          onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect()); } }, m[0]));
       } else {
         out.push(el("span", { class: "foreign", title: "Not English, so Cloak couldn't check it. Click to hide it.",
-          onclick: (e) => openMenu(m[0], e.target.getBoundingClientRect()) }, m[0]));
+          onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect()); } }, m[0]));
       }
       last = m.index + m[0].length;
     }
@@ -626,7 +626,14 @@ function openMenu(word, rect) {
   menu.style.top = `${rect.bottom + scrollY + 6}px`;
   $("menunew").focus();
 }
-function closeMenu() { $("hidemenu").hidden = true; menuWord = ""; }
+// Closing also clears the text selection, so the same selection can't immediately reopen the menu.
+function closeMenu() {
+  if ($("hidemenu").hidden) return;
+  $("hidemenu").hidden = true;
+  menuWord = "";
+  document.getSelection()?.removeAllRanges();
+}
+$("menuclose").addEventListener("click", closeMenu);
 const useOwnWord = () => {
   const v = $("menunew").value.trim();
   const err = !v ? "Type the word the cloud should see."
@@ -648,10 +655,32 @@ function selectionInPreview() {
   if (t.length < 2 || /\[[A-Z]+_\d+\]/.test(t) || !occursIn(S.doc, t)) return null;
   return { text: t, rect: sel.getRangeAt(0).getBoundingClientRect() };
 }
-for (const id of ["preview", "taskpreview"]) {
-  $(id).addEventListener("mouseup", () => setTimeout(() => { const s = selectionInPreview(); if (s) openMenu(s.text, s.rect); }, 0));
-  $(id).addEventListener("keyup", (e) => { if (e.shiftKey) { const s = selectionInPreview(); if (s) openMenu(s.text, s.rect); } });
+// Selecting text only shows a small "Hide…" button next to it. Focus and the selection stay where they are,
+// so the user can still copy with Cmd/Ctrl+C. The full menu opens only when "Hide…" is pressed.
+let chipSel = null;
+function showChip() {
+  const s = selectionInPreview();
+  const chip = $("hidechip");
+  if (!s || !$("hidemenu").hidden) { chip.hidden = true; chipSel = null; return; }
+  chipSel = s;
+  chip.hidden = false;
+  const w = chip.offsetWidth || 64;
+  chip.style.left = `${Math.max(8, Math.min(s.rect.right + scrollX - w, innerWidth - w - 8))}px`;
+  chip.style.top = `${s.rect.bottom + scrollY + 4}px`;
 }
+for (const id of ["preview", "taskpreview"]) {
+  $(id).addEventListener("mouseup", () => setTimeout(showChip, 0));
+  $(id).addEventListener("keyup", (e) => { if (e.shiftKey) showChip(); });
+}
+document.addEventListener("selectionchange", () => { if (!$("hidechip").hidden && !selectionInPreview()) { $("hidechip").hidden = true; chipSel = null; } });
+$("hidechip").addEventListener("mousedown", (e) => e.preventDefault()); // keep the selection
+$("hidechip").addEventListener("click", () => {
+  if (!chipSel) return;
+  const { text, rect } = chipSel;
+  $("hidechip").hidden = true;
+  chipSel = null;
+  openMenu(text, rect);
+});
 const net = () => { $("net").textContent = navigator.onLine ? "" : "Offline"; render(); };
 addEventListener("online", net);
 addEventListener("offline", net);

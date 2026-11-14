@@ -194,7 +194,13 @@ try {
     }
     return false;
   }, word);
-  const menuOpen = () => wait(() => !document.getElementById("hidemenu").hidden, null, 5000).then(() => true, () => false);
+  // Selecting shows a small "Hide…" button and keeps the selection (so Cmd+C still copies); the button opens the menu.
+  const menuOpen = async () => {
+    const chip = await wait(() => !document.getElementById("hidechip").hidden, null, 5000).then(() => true, () => false);
+    if (!chip) return false;
+    await page.evaluate(() => document.getElementById("hidechip").click());
+    return wait(() => !document.getElementById("hidemenu").hidden, null, 5000).then(() => true, () => false);
+  };
   await setText(SAMPLES[0].text); await settle();
   const copyBusy = await page.evaluate(async () => {
     const ta = document.getElementById("text"); ta.value += " "; ta.dispatchEvent(new Event("input"));
@@ -202,7 +208,21 @@ try {
   });
   copyBusy ? pass("Copy is disabled while the name check runs") : fail("Copy enabled before the check finished");
   await settle();
-  (await selectInPreview("March 3")) && (await menuOpen()) ? pass("selecting text opens the hide menu") : fail("no menu on selection");
+  await selectInPreview("March 3");
+  await wait(() => !document.getElementById("hidechip").hidden, null, 5000).catch(() => {});
+  const selState = await page.evaluate(() => ({ sel: getSelection().toString(), chip: !document.getElementById("hidechip").hidden,
+    menu: !document.getElementById("hidemenu").hidden, focus: document.activeElement?.id || document.activeElement?.tagName }));
+  (selState.sel === "March 3" && selState.chip && !selState.menu && selState.focus !== "menunew")
+    ? pass("selecting keeps the selection (copyable) and only shows 'Hide…'") : fail(`selection disturbed: ${JSON.stringify(selState)}`);
+  if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-chip.png"), clip: { x: 0, y: 260, width: 420, height: 260 } });
+  await page.evaluate(() => document.getElementById("hidechip").click());
+  await wait(() => !document.getElementById("hidemenu").hidden, null, 5000).then(() => pass("'Hide…' opens the menu"), () => fail("'Hide…' did not open the menu"));
+  await page.evaluate(() => document.getElementById("menuclose").click());
+  (await page.evaluate(() => document.getElementById("hidemenu").hidden)) ? pass("× closes the menu") : fail("× did not close the menu");
+  await selectInPreview("March 3"); await menuOpen();
+  await page.keyboard.press("Escape");
+  (await page.evaluate(() => document.getElementById("hidemenu").hidden)) ? pass("Esc closes the menu") : fail("Esc did not close the menu");
+  await selectInPreview("March 3"); await menuOpen();
   await page.evaluate(() => document.querySelector("#menuchoices button[data-auto]").click());
   await settle();
   !(await page.$eval("#preview", (e) => e.textContent)).includes("March 3") ? pass("'Hide it' hides the selection") : fail("selection not hidden");
