@@ -189,8 +189,13 @@ function renderChecks() {
 
   const n = S.names, foreign = visibleForeign();
   if (n.state === "running" || n.state === "waiting") {
-    const prog = n.total > 1 ? ` (part ${Math.min(n.done + 1, n.total)} of ${n.total})` : "";
-    add("busy", "On-device AI:", S.warm ? `checking names…${prog}` : `loading (first time ~30 s)…${prog}`);
+    if (!S.warm) add("busy", "On-device AI:", "loading into memory — about 30 s the first time after Chrome starts…");
+    else {
+      let msg = n.total > 1 ? `checking names… part ${Math.min((n.done || 0) + 1, n.total)} of ${n.total}` : "checking names…";
+      if (n.all > n.total && n.total > 0) msg += ` (${n.all - n.total} unchanged part${n.all - n.total === 1 ? "" : "s"} reused)`;
+      if (S.avgChunkMs && n.total > 1) msg += ` · about ${Math.round(S.avgChunkMs / 1000)} s each`;
+      add("busy", "On-device AI:", msg);
+    }
   } else if (n.state === "done") {
     add(foreign.length ? "warn" : "ok", "On-device AI:", `${n.count} hidden · ${(n.ms / 1000).toFixed(1)} s${foreign.length ? " · English parts only" : ""}`,
       "Names, companies and addresses found by Gemini Nano inside Chrome. Your text never left this computer.");
@@ -321,11 +326,11 @@ function renderAsk() {
   $("confirmtext").textContent = confirm === "foreign"
     ? "Cloak could not check the non-English text. I have hidden every private word in it myself."
     : "The on-device check failed. I have checked the preview myself and hidden every private word.";
-  btn.disabled = S.asking || !hasText || !hasTask || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
+  btn.disabled = S.asking || S.instrBusy || !hasText || !hasTask || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
   const visible = visibleSuggestions().length;
   const unchecked = n === "skipped" || n === "error";
   const action = "Ask cloud Gemini";
-  btn.textContent = S.asking ? "Asking cloud Gemini…" : waiting ? "Waiting for the name check…"
+  btn.textContent = S.instrBusy ? "Checking your instruction…" : S.asking ? "Asking cloud Gemini…" : waiting ? "Waiting for the name check…"
     : !hasTask ? "Write an instruction first"
     : unchecked && visible ? `${action} anyway (${visible} possible name${visible === 1 ? "" : "s"} visible)` : action;
   note.className = "fine center";
@@ -362,31 +367,65 @@ function autosize() {
 addEventListener("resize", autosize);
 
 // ---------- on-device name check ----------
+// The TEXT is checked as you type and sending waits for it. INSTRUCTIONS are checked quietly in the background
+// once you pause typing; Ask/Revise only waits for them if pressed before that check finished.
+// (Previously every keystroke in an instruction box locked sending behind "Waiting for the name check".)
 function docParts() {
   return [S.text, S.task, S.revise].filter((p) => p.trim());
 }
+const instrParts = () => [S.task, S.revise].filter((p) => p.trim());
 
 function applyCache() {
   S.model = [];
   S.repair = [];
-  let pending = 0, ms = 0;
-  const fixes = [];
+  let textPending = false, instrPending = false;
   for (const part of docParts()) {
     const c = nameCache.get(part);
-    if (!c) { pending++; continue; }
+    if (!c) { if (part === S.text) textPending = true; else instrPending = true; continue; }
     S.model.push(...c.ok);
     S.repair.push(...c.repaired);
-    fixes.push(...c.fixes);
-    ms += c.ms;
   }
-  return { pending, fixes, ms };
+  return { textPending, instrPending };
 }
 
-function namesDone(fixes, ms) {
-  return { state: "done", ms, count: new Set([...S.model, ...S.repair].map((s) => s.text)).size, fixes, error: null };
+function namesDone() {
+  const c = nameCache.get(S.text) || { ok: [], repaired: [], fixes: [], ms: 0 };
+  return { state: "done", ms: c.ms, count: new Set([...c.ok, ...c.repaired].map((s) => s.text)).size, fixes: c.fixes, error: null };
 }
 
-let debounce;
+// Check one part on-device (once; concurrent callers share the same promise) and cache the parsed result.
+const inflight = new Map();
+function checkPart(part, onProgress) {
+  if (nameCache.has(part)) return Promise.resolve();
+  if (inflight.has(part)) return inflight.get(part);
+  const job = (async () => {
+    const r = await AI.findNames(part, onProgress);
+    const g0 = groundSpans(part, parseNameList(r.raw));
+    const g = { ok: g0.ok.filter((x) => !isGeneric(x.text)), invented: g0.invented }; // "The Company" is not a company name
+    const repaired = [], fixes = [];
+    for (const inv of g.invented) {
+      for (const a of repairNearMisses(part, [inv]).filter((x) => !g.ok.some((o) => o.text === x.text))) {
+        repaired.push(a);
+        fixes.push({ from: inv.text, to: a.text });
+      }
+    }
+    const found = [...g.ok.map((x) => ({ ...x, by: "model" })), ...repaired];
+    // "Yi-Wen Chen" found -> also hide "Yi-Wen" where it appears alone ("Dear Yi-Wen,")
+    nameCache.set(part, { ok: [...found.filter((x) => x.by === "model"), ...nameParts(part, found)], repaired, fixes, ms: r.ms });
+    if (nameCache.size > 30) nameCache.delete(nameCache.keys().next().value);
+    S.warm = true;
+  })().finally(() => inflight.delete(part));
+  inflight.set(part, job);
+  return job;
+}
+
+async function checkInstructions() {
+  for (const part of instrParts()) await checkPart(part);
+  applyCache();
+  recompute();
+}
+
+let debounce, instrDebounce;
 // src === "revise": typing a revision keeps the current answer on screen.
 function onInputChange(src) {
   S.text = $("text").value;
@@ -401,52 +440,48 @@ function onInputChange(src) {
   S.revealed = new Set([...S.revealed].filter((t) => occursIn(S.doc, t)));
   if (src !== "revise") $("result").hidden = true;
   clearTimeout(debounce);
-  const { pending, fixes, ms } = applyCache();
+  clearTimeout(instrDebounce);
+  const { textPending, instrPending } = applyCache();
   if (!S.text.trim()) S.names = { state: "idle", ms: null, count: 0, fixes: [], error: null };
   else if (S.device !== "available") S.names = { state: "skipped", ms: null, count: 0, fixes: [], error: null };
-  else if (pending) { S.names = { ...S.names, state: "waiting" }; debounce = setTimeout(runNames, 600); }
-  else S.names = namesDone(fixes, ms);
+  else if (textPending) { S.names = { ...S.names, state: "waiting", done: 0, total: 0, all: 0 }; debounce = setTimeout(runNames, 600); }
+  else S.names = namesDone();
+  if (instrPending && S.device === "available") instrDebounce = setTimeout(() => checkInstructions().catch(() => {}), 1200);
   recompute();
 }
 
 async function runNames() {
-  const seq = S.seq;
+  const seq = S.seq, text = S.text;
   S.names = { ...S.names, state: "running" };
   render();
   try {
-    for (const part of docParts()) {
-      if (nameCache.has(part)) continue;
-      const r = await AI.findNames(part, (done, total) => {
-        if (seq !== S.seq) return;
-        S.names = { ...S.names, state: "running", done, total };
-        renderChecks();
-      });
-      const g0 = groundSpans(part, parseNameList(r.raw));
-      const g = { ok: g0.ok.filter((x) => !isGeneric(x.text)), invented: g0.invented }; // "The Company" is not a company name
-      const repaired = [], fixes = [];
-      for (const inv of g.invented) {
-        for (const a of repairNearMisses(part, [inv]).filter((x) => !g.ok.some((o) => o.text === x.text))) {
-          repaired.push(a);
-          fixes.push({ from: inv.text, to: a.text });
-        }
-      }
-      const found = [...g.ok.map((x) => ({ ...x, by: "model" })), ...repaired];
-      // "Yi-Wen Chen" found -> also hide "Yi-Wen" where it appears alone ("Dear Yi-Wen,")
-      nameCache.set(part, { ok: [...found.filter((x) => x.by === "model"), ...nameParts(part, found)], repaired, fixes, ms: r.ms });
-      if (nameCache.size > 30) nameCache.delete(nameCache.keys().next().value);
-      S.warm = true;
-      if (seq !== S.seq) return; // input changed; the newer check reuses this cached result
-    }
+    await checkPart(text, (done, total, all, lastMs) => {
+      if (lastMs) S.avgChunkMs = S.avgChunkMs ? (S.avgChunkMs + lastMs) / 2 : lastMs;
+      if (seq !== S.seq) return;
+      S.names = { ...S.names, state: "running", done, total, all };
+      renderChecks();
+    });
   } catch (e) {
     if (seq !== S.seq) return;
     S.names = { state: "error", ms: null, count: 0, fixes: [], error: e?.code || e?.message || "unknown error" };
     recompute();
     return;
   }
-  if (seq !== S.seq) return;
-  const { fixes, ms } = applyCache();
-  S.names = namesDone(fixes, ms);
+  if (seq !== S.seq) return; // input changed; the newer check reuses the cached chunks
+  applyCache();
+  S.names = namesDone();
   recompute();
+}
+
+// Before sending: make sure the instructions were checked too (usually already done in the background).
+async function ensureInstructions() {
+  if (!instrParts().some((p) => !nameCache.has(p))) return true;
+  S.instrBusy = true;
+  render();
+  try { await checkInstructions(); } catch { /* the gate below decides */ }
+  S.instrBusy = false;
+  render();
+  return !instrParts().some((p) => !nameCache.has(p));
 }
 
 // ---------- cloud ----------
@@ -467,7 +502,12 @@ async function sendToCloud(task, body) {
 }
 
 async function ask() {
-  if (S.splitError) return;
+  if (!(await ensureInstructions())) {
+    $("asknote").textContent = "Your instruction could not be checked for names. Try again.";
+    $("asknote").className = "fine center warn";
+    return;
+  }
+  if (S.splitError || (needsConfirm() && !S.confirmed)) { render(); return; }
   const masked = S.masked, task = S.maskedTask.trim();
   try {
     const r = await sendToCloud(task, masked);
@@ -561,8 +601,8 @@ function renderRevise() {
   const n = S.names.state, btn = $("revisebtn");
   const waiting = n === "running" || n === "waiting";
   const confirm = needsConfirm();
-  btn.disabled = S.asking || !S.conv || !convFresh() || !S.revise.trim() || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
-  btn.textContent = S.asking ? "Revising…" : waiting && S.revise.trim() ? "Waiting for the name check…" : "Revise";
+  btn.disabled = S.asking || S.instrBusy || !S.conv || !convFresh() || !S.revise.trim() || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
+  btn.textContent = S.instrBusy && S.revise.trim() ? "Checking your instruction…" : S.asking ? "Revising…" : waiting && S.revise.trim() ? "Waiting for the name check…" : "Revise";
   if (!S.asking && S.revise.trim() && confirm && !S.confirmed) $("revisenote").textContent = "Cloak could not check everything. Confirm in step 3 first.";
   else if (!S.asking && $("revisenote").textContent.startsWith("Cloak could not")) $("revisenote").textContent = "";
 }
@@ -674,8 +714,25 @@ async function loadRules() {
 // ---------- wiring ----------
 $("text").addEventListener("input", () => { autosize(); onInputChange(); });
 $("revise").addEventListener("input", () => onInputChange("revise"));
-$("revisebtn").addEventListener("click", () => revise(S.maskedRevise));
+$("revisebtn").addEventListener("click", async () => {
+  if (!(await ensureInstructions())) { $("revisenote").textContent = "Your revision could not be checked for names. Try again."; return; }
+  if (S.splitError || (needsConfirm() && !S.confirmed)) { render(); return; }
+  revise(S.maskedRevise);
+});
 $("cmpwith").addEventListener("change", () => S.conv && showVersion(S.conv.cur));
+// Each answer column scrolls on its own; "Scroll together" keeps them moving in step (by position ratio).
+let syncing = false;
+for (const [a, b] of [["ansorig", "answer"], ["answer", "ansorig"]]) {
+  $(a).addEventListener("scroll", () => {
+    if (!$("syncscroll").checked || syncing) return;
+    const from = $(a), to = $(b);
+    const r = from.scrollTop / Math.max(1, from.scrollHeight - from.clientHeight);
+    syncing = true;
+    to.scrollTop = r * (to.scrollHeight - to.clientHeight);
+    requestAnimationFrame(() => { syncing = false; });
+    setTimeout(() => { syncing = false; }, 50);
+  });
+}
 $("task").addEventListener("input", () => onInputChange());
 // ---------- your saved instructions (no built-in presets; saved only in chrome.storage.local) ----------
 function renderSaved() {

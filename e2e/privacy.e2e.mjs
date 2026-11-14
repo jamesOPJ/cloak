@@ -30,6 +30,7 @@ const FAKE_ANSWERS = {
 function fakeLanguageModel(answers, samples, startState) {
   const pick = (prompt) => {
     if (/single word OK/.test(prompt)) return "OK";
+    if (prompt.includes("Rachel Moore") && !samples.some((x) => prompt.includes(JSON.stringify(x.text.slice(0, 40)).slice(1, -1)))) return "PERSON: Rachel Moore";
     // prompts arrive JSON-encoded (newlines escaped), so compare against the encoded form of each sample
     const s = samples.find((x) => prompt.includes(JSON.stringify(x.text.slice(0, 40)).slice(1, -1)));
     return s ? answers[s.name] : "None";
@@ -158,6 +159,13 @@ try {
       ? pass(`${R.length} rows: every row lines up (${narrow ? "original above cloud" : "level on both sides"}), and hidden words on the left match placeholders on the right`)
       : fail(`rows: ${R.length}, misaligned ${misaligned}, mismatched ${JSON.stringify(mismatch.slice(0, 2))}`);
     if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-rows.png"), clip: { x: 0, y: 0, width: narrow ? 420 : 1280, height: 1100 } });
+    if (useFake) {
+      const n0 = await page.evaluate(() => self.__onDevicePrompts.length);
+      await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, LONG + " Thanks again.");
+      await wait(() => !/Waiting|checking/.test(document.getElementById("ask").textContent + document.getElementById("checks").textContent), null, 30000);
+      const n1 = await page.evaluate(() => self.__onDevicePrompts.length);
+      n1 - n0 === 1 ? pass("editing the end of a long text re-checks only that part (1 on-device call)") : fail(`re-checked ${n1 - n0} parts after a one-word edit`);
+    }
   }
   for (const s of SAMPLES) {
     await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, s.text);
@@ -351,6 +359,12 @@ try {
     await p2.close();
   }
 
+  // A name that only appears in the instruction: typing doesn't lock the button, and asking right away still hides it.
+  const INSTR_ONLY = ["Rachel Moore"];
+  await setTask(INSTRUCTION + " Copy Rachel Moore on it.");
+  const typing = await page.evaluate(() => ({ disabled: document.getElementById("ask").disabled, label: document.getElementById("ask").textContent }));
+  (!typing.disabled && !/Waiting/.test(typing.label)) ? pass(`typing an instruction doesn't lock sending ("${typing.label}")`) : fail(`instruction typing locked: ${JSON.stringify(typing)}`);
+
   // Ask the real cloud model with the last sample.
   const before = bodies.length;
   await page.evaluate(() => { scrollTo(0, 0); document.getElementById("ask").click(); }); // start at the top: the answer must come into view by itself
@@ -366,6 +380,12 @@ try {
     pass(`restored on device: ${restored.length} real values in the answer (${restored.join(", ")})`);
     const inRaw = SAMPLES[3].expected.filter((v) => raw.includes(v));
     if (useFake) (inRaw.length ? fail(`cloud reply contains real values: ${inRaw}`) : pass("cloud reply contains placeholders only"));
+  }
+  // The name typed only in the instruction was checked before sending (the ask waited for it).
+  {
+    const tp = await page.$eval("#taskpreview", (e) => e.textContent);
+    (!tp.includes("Rachel Moore") && /\[PERSON_\d+\]/.test(tp)) ? pass(`a name only in the instruction is hidden even when asking right away: "${tp.slice(-60)}"`)
+      : fail(`instruction-only name: ${tp}`);
   }
   // The answer scrolls into view, can be copied from the bottom too, and can be revised again and again.
   if (!/failed/.test(note)) {
@@ -400,6 +420,22 @@ try {
     (await page.$eval("#ansleft", (e) => e.textContent)) === "Your original" ? pass("compare can switch to your original") : fail("compare switch");
     await page.evaluate(() => document.querySelector("#versions button").click());
     /version 1 of 2/.test(await page.$eval("#anslabel", (e) => e.textContent)) ? pass("version 1 can be shown again") : fail("version switch");
+    const sc = await page.evaluate(async () => {
+      const L = document.getElementById("ansorig"), R = document.getElementById("answer");
+      L.textContent = "line\n".repeat(400); R.textContent = "line\n".repeat(400);
+      const own = getComputedStyle(L).overflowY === "auto" && getComputedStyle(R).overflowY === "auto" && L.scrollHeight > L.clientHeight;
+      L.scrollTop = 300; L.dispatchEvent(new Event("scroll"));
+      await new Promise((r) => setTimeout(r, 100));
+      const apart = R.scrollTop === 0;
+      document.getElementById("syncscroll").click();
+      L.scrollTop = 900; L.dispatchEvent(new Event("scroll"));
+      await new Promise((r) => setTimeout(r, 100));
+      const together = Math.abs(R.scrollTop - L.scrollTop) < 5;
+      document.getElementById("syncscroll").click();
+      document.querySelector("#versions button").click(); // redraw version 1 (the filler text was only for this check)
+      return { own, apart, together };
+    });
+    (sc.own && sc.apart && sc.together) ? pass("answer columns scroll on their own; 'Scroll together' keeps them in step") : fail(`scrolling: ${JSON.stringify(sc)}`);
   }
 
   // Step 4 shows your original next to the answer.
@@ -423,7 +459,7 @@ try {
   if (!sent.length) fail("no cloud request was captured");
 
   // The privacy assertion: nothing sensitive in ANY request body the panel ever sent.
-  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...FOREIGN_SECRETS];
+  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...FOREIGN_SECRETS, ...INSTR_ONLY];
   const leaked = useFake ? all.filter((v) => bodies.some((b) => b.body.includes(v))) : [];
   if (useFake) (leaked.length ? fail(`LEAKED in network requests: ${leaked.join(" ; ")}`) : pass(`0 of ${all.length} sensitive values in ${bodies.length} network request bodies`));
   if (useFake) {

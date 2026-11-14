@@ -131,19 +131,32 @@ function chunks(text) {
   return out;
 }
 
-/** On-device only. Returns the raw "TYPE: value" lines for all chunks, time taken and where it ran. */
+// Results per chunk of text, so editing one paragraph of a long letter only re-checks that chunk
+// (on a real M1 Mac each 1,800-character chunk takes about 8 s).
+const chunkCache = new Map();
+
+/** On-device only. Returns the raw "TYPE: value" lines for all chunks.
+ *  onChunk(done, toCheck, all, lastMs) reports progress over the chunks that actually need checking. */
 export async function findNames(text, onChunk) {
   const parts = chunks(text);
-  const t0 = performance.now();
-  let raw = "", source = "on_device";
-  onChunk?.(0, parts.length);
-  for (let i = 0; i < parts.length; i++) {
-    const r = await onDevice(() => localModel().generateContent(cfg("names_prompt").replace("{text}", parts[i])));
-    raw += r.response.text() + "\n";
-    source = r.response.inferenceSource || source;
-    onChunk?.(i + 1, parts.length);
+  const todo = parts.filter((p) => !chunkCache.has(p)).length;
+  onChunk?.(0, todo, parts.length, null);
+  let raw = "", source = "on_device", ms = 0, done = 0;
+  for (const part of parts) {
+    let hit = chunkCache.get(part);
+    if (!hit) {
+      const t0 = performance.now();
+      const r = await onDevice(() => localModel().generateContent(cfg("names_prompt").replace("{text}", part)));
+      hit = { raw: r.response.text(), ms: Math.round(performance.now() - t0), source: r.response.inferenceSource || source };
+      chunkCache.set(part, hit);
+      if (chunkCache.size > 300) chunkCache.delete(chunkCache.keys().next().value);
+      ms += hit.ms;
+      onChunk?.(++done, todo, parts.length, hit.ms);
+    }
+    raw += hit.raw + "\n";
+    source = hit.source || source;
   }
-  return { raw, ms: Math.round(performance.now() - t0), source, chunks: parts.length };
+  return { raw, ms, source, chunks: parts.length, checked: todo };
 }
 
 /** Cloud only. Receives the placeholder text, never the original. */

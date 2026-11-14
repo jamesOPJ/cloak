@@ -254,3 +254,5 @@ body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 #revisenote { margin: 0; }
 #result { scroll-margin-top: 64px; } /* keep the sticky header from covering the answer when it scrolls into view */
 .revise .taskrow #revisebtn { margin-left: auto; }
+/* long answers: each column scrolls on its own, so both sides can be lined up */
+.answers .answer { max-height: 62vh; overflow-y: auto; padding-right: 6px; overscroll-behavior: contain; }
