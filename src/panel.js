@@ -265,13 +265,14 @@ function renderChecks() {
     const kept = all.filter((t) => S.topicsKept.has(t.text) && uncoveredIn(S.doc, t.text, S.pieces || []) && !S.revealed.has(t.text));
     const list = (ts) => ts.map((t) => `${t.type}: ${t.text}`).join("\n");
     const about = "Health, legal matters, unannounced deals and personal beliefs, found by Gemini Nano on this computer. Nothing is hidden unless you choose.";
-    if (vt.length) add("warn", "Sensitive:", `${describeTypes(vt.map((t) => t.type))} visible (purple)`, `${list(vt)}\n\n${about}`,
+    const secs = n.state === "done" && n.topicMs ? ` · ${(n.topicMs / 1000).toFixed(1)} s` : "";
+    if (vt.length) add("warn", "Sensitive:", `${describeTypes(vt.map((t) => t.type))} visible (purple)${secs}`, `${list(vt)}\n\n${about}`,
       el("button", { class: "ghost", id: "hidetopics", onclick: hideTopics }, "Hide them"),
       el("button", { class: "ghost", id: "keeptopics", onclick: keepTopics }, "Keep"));
     else if (kept.length) add("warn", "Sensitive:", `${kept.length} kept visible (your choice)`, list(kept),
       el("button", { class: "ghost", id: "hidetopics", onclick: () => { kept.forEach((t) => S.topicsKept.delete(t.text)); hideTopics(); } }, "Hide them"));
     else if (S.topicError) add("warn", "Sensitive topics:", "check failed (names were still checked)", String(S.topicError));
-    else if (n.state === "done") add("ok", "Sensitive topics:", all.length ? `${all.length} hidden` : "none found", about);
+    else if (n.state === "done") add("ok", "Sensitive topics:", `${all.length ? `${all.length} hidden` : "none found"}${secs}`, about);
     const sugg = visibleSuggestions();
     add(sugg.length ? "warn" : "ok", "Review:", sugg.length ? `${plural(sugg.length, "possible name", "possible names")} highlighted` : "nothing looks like a name");
   }
@@ -448,7 +449,7 @@ function applyCache() {
 
 function namesDone() {
   const c = nameCache.get(S.text) || { ok: [], repaired: [], fixes: [], ms: 0 };
-  return { state: "done", ms: c.ms, count: new Set([...c.ok, ...c.repaired].map((s) => s.text)).size, fixes: c.fixes, error: null };
+  return { state: "done", ms: c.ms, topicMs: c.topicMs || 0, count: new Set([...c.ok, ...c.repaired].map((s) => s.text)).size, fixes: c.fixes, error: null };
 }
 
 // Check one part on-device (once; concurrent callers share the same promise) and cache the parsed result.
@@ -469,13 +470,14 @@ function checkPart(part, onProgress) {
     }
     const found = [...g.ok.map((x) => ({ ...x, by: "model" })), ...repaired];
     // Then sensitive topics. A failure here never loses the names: the warning just says the topic check failed.
-    let topics = [], topicError = null;
+    let topics = [], topicError = null, topicMs = 0;
     try {
       const t = await AI.findTopics(part, (...a) => onProgress?.("topics", ...a));
+      topicMs = t.ms;
       topics = groundTopics(part, parseTopicList(t.raw)).map((x) => ({ ...x, by: "model" }));
     } catch (e) { topicError = e?.code || e?.message || "unknown error"; }
     // "Yi-Wen Chen" found -> also hide "Yi-Wen" where it appears alone ("Dear Yi-Wen,")
-    nameCache.set(part, { ok: [...found.filter((x) => x.by === "model"), ...nameParts(part, found)], repaired, fixes, ms: r.ms, topics, topicError });
+    nameCache.set(part, { ok: [...found.filter((x) => x.by === "model"), ...nameParts(part, found)], repaired, fixes, ms: r.ms, topics, topicError, topicMs });
     if (nameCache.size > 30) nameCache.delete(nameCache.keys().next().value);
     S.warm = true;
   })().finally(() => inflight.delete(part));

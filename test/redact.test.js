@@ -546,3 +546,13 @@ test("every value a rule finds can really be replaced (a value that is not a who
   for (const text of [...SAMPLES.map((s) => s.text), extra])
     for (const s of ruleSpans(text)) assert.ok(occursIn(text, s.text), `${s.type}:${s.text} can't be masked in: ${text.slice(0, 80)}`);
 });
+
+test("on-device names: 'Hope Davis' found does not hide 'Hope you are well' (seen on a real Mac)", () => {
+  const text = "Dear Sarah, Daniel Wu and Mei Chen will lead the review. Hope you are well! Hope Davis joins later; Mark the date with Mark Olsen.";
+  const { masked } = pipeline(text, "PERSON: Sarah\nPERSON: Daniel Wu\nPERSON: Mei Chen\nPERSON: Hope Davis\nPERSON: Mark Olsen");
+  assert.ok(masked.includes("Hope you are well") && masked.includes("Mark the date"), masked);
+  assert.ok(!/Hope Davis|Mark Olsen|Daniel|Mei/.test(masked), masked);
+  // the model listing the first name on its own as well
+  const b = pipeline(text, "PERSON: Hope\nPERSON: Hope Davis\nPERSON: Mark\nPERSON: Mark Olsen").masked;
+  assert.ok(b.includes("Hope you are well") && b.includes("Mark the date") && !/Hope Davis|Mark Olsen/.test(b), b);
+});

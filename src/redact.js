@@ -256,7 +256,10 @@ export function groundSpans(text, spans, by = "model") {
     const type = TYPES.includes(s?.type) ? s.type : guessType(t);
     (occursIn(text, t) ? ok : invented).push({ text: t, type, by });
   }
-  return { ok, invented };
+  // "Hope" listed next to "Hope Davis": a first name that is also an English word would hide "Hope you are
+  // well"; the full name already covers the person.
+  const words = (x) => x.text.split(/[\s,]+/);
+  return { ok: ok.filter((x) => !(NAME_WORDS.has(x.text.toLowerCase()) && ok.some((o) => o !== x && words(o).includes(x.text)))), invented };
 }
 
 // The fast on-device prompt answers with plain lines ("PERSON: Kevin Liu"); JSON-constrained
@@ -336,13 +339,21 @@ export function repairNearMisses(text, invented) {
 
 // A found full name also hides its parts where they appear alone: "Yi-Wen Chen" -> "Dear Yi-Wen," (seen leak on
 // a real Mac). Parts shorter than 3 letters, titles and common words are skipped.
+// English words that are also first names or surnames: never hidden on their own as a PART of a name
+// ("Hope" from "Hope Davis" hid "Hope you are well" on a real Mac). The full name is still hidden.
+const NAME_WORDS = new Set(("will may mark grace bill rose june april august art hope faith joy young long king price little brown " +
+  "white green black gray grey page hall wood ward rich summer winter autumn dawn victor gene don sue pat ray rob bob ben drew dean " +
+  "ivy holly iris lily daisy olive ruby amber pearl crystal penny honey sunny star sky river stone storm rain ocean chase hunter " +
+  "baker carter cook mason miller parker porter fisher taylor turner walker bishop knight major frank earnest sterling noble royal " +
+  "guy jack jean max lane love field banks bush moss rice bell case cash reed sage wade glen hardy kay mercy trust honor justice " +
+  "liberty unity destiny charity patience prudence constance felicity harmony melody trinity haven precious").split(" "));
 export function nameParts(text, spans) {
   const out = [];
   for (const s of spans) {
     if (s.type !== "PERSON") continue;
     for (const w of s.text.split(/[\s,]+/)) {
       const t = w.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, "");
-      if (t.length < 3 || !/^[A-Z]/.test(t) || NOT_NAME.has(t) || COMMON_WORDS.has(t) || COMMON_CAPS.has(t)) continue;
+      if (t.length < 3 || !/^[A-Z]/.test(t) || NOT_NAME.has(t) || COMMON_WORDS.has(t) || COMMON_CAPS.has(t) || NAME_WORDS.has(t.toLowerCase())) continue;
       if (t === s.text || !occursIn(text, t) || out.some((o) => o.text === t)) continue;
       out.push({ text: t, type: "PERSON", by: s.by || "model" });
     }
@@ -782,12 +793,6 @@ export function validLists(lists) {
 }
 export const codeName = (L, i) => `${L.prefix}-${String(i + 1).padStart(Math.max(3, String(L.entries.length).length), "0")}`;
 
-// English words that are also first names or surnames: never hidden on their own as a PART of a name
-// ("Will" from "Will Turner" would hide every "Will you ..."). The full name is still hidden.
-const NAME_WORDS = new Set(("will may mark grace bill rose june art hope faith joy young long king price little brown white green " +
-  "black page hall wood ward rich summer august victor gene don sue pat ray rob bob ben dawn ivy holly lily olive ruby amber pearl " +
-  "chase hunter baker carter cook mason miller parker porter fisher taylor turner walker bishop knight major rich frank earnest " +
-  "sterling penny honey sunny star river stone guy jack jean max sky lane love").split(" "));
 function personParts(entry) {
   const parts = [];
   for (const w of entry.split(/[\s,]+/)) {
