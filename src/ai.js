@@ -19,6 +19,16 @@ export const DEFAULTS = {
     "PERSON: <name>\nORG: <name>\nADDRESS: <address>\n" +
     "Copy each name exactly as written in the text. Do not list job titles, departments or generic words. " +
     "Output only the list.\n\nTEXT:\n{text}",
+  // Sensitive topics: offered for hiding, never hidden automatically. "private topics" is also how the e2e fake spots it.
+  topics_prompt:
+    "Find private topics in the text below. Look for:\n" +
+    "HEALTH: illnesses, diagnoses, symptoms, medicines, treatments, disabilities, pregnancy, test results.\n" +
+    "LEGAL: lawsuits, legal disputes, arrests, crimes, court cases, settlements, investigations.\n" +
+    "DEAL: mergers, acquisitions, layoffs, unannounced results or other non-public business plans.\n" +
+    "PRIVATE: religion, sexual orientation, political views, immigration status, union membership.\n" +
+    "For each one you find, write one line with its kind and the exact words from the text (at most six words), like this:\n" +
+    "HEALTH: <exact words>\n" +
+    "If there are none, write NONE. Output only the lines.\n\nTEXT:\n{text}",
   cloud_system:
     "The user's text contains placeholders such as [PERSON_1], [ORG_2], [MONEY_1] or [EMAIL_1]. " +
     "Each one stands for a real value that was hidden for privacy. Treat placeholders as the real values. " +
@@ -131,13 +141,20 @@ function chunks(text) {
   return out;
 }
 
-// Results per chunk of text, so editing one paragraph of a long letter only re-checks that chunk
-// (on a real M1 Mac each 1,800-character chunk takes about 8 s).
-const chunkCache = new Map();
+// Results per chunk of text (one cache per prompt), so editing one paragraph of a long letter only re-checks
+// that chunk (on a real M1 Mac each 1,800-character chunk takes about 8 s for names).
+const chunkCaches = new Map();
 
 /** On-device only. Returns the raw "TYPE: value" lines for all chunks.
  *  onChunk(done, toCheck, all, lastMs) reports progress over the chunks that actually need checking. */
-export async function findNames(text, onChunk) {
+export const findNames = (text, onChunk) => runChunks("names_prompt", text, onChunk);
+/** On-device only. Returns "HEALTH: words" style lines for sensitive topics. */
+export const findTopics = (text, onChunk) => runChunks("topics_prompt", text, onChunk);
+
+async function runChunks(promptKey, text, onChunk) {
+  const prompt = cfg(promptKey);
+  if (!chunkCaches.has(prompt)) chunkCaches.set(prompt, new Map());
+  const chunkCache = chunkCaches.get(prompt);
   const parts = chunks(text);
   const todo = parts.filter((p) => !chunkCache.has(p)).length;
   onChunk?.(0, todo, parts.length, null);
@@ -146,7 +163,7 @@ export async function findNames(text, onChunk) {
     let hit = chunkCache.get(part);
     if (!hit) {
       const t0 = performance.now();
-      const r = await onDevice(() => localModel().generateContent(cfg("names_prompt").replace("{text}", part)));
+      const r = await onDevice(() => localModel().generateContent(prompt.replace("{text}", () => part)));
       hit = { raw: r.response.text(), ms: Math.round(performance.now() - t0), source: r.response.inferenceSource || source };
       chunkCache.set(part, hit);
       if (chunkCache.size > 300) chunkCache.delete(chunkCache.keys().next().value);

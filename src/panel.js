@@ -3,12 +3,14 @@ import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
   alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
+  parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes, TOPIC_TYPES,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
 const PH = new RegExp(`\\[(${TYPES.join("|")})_(\\d+)\\]`, "g");
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const BY_LABEL = { rule: "a fixed rule", model: "on-device AI", repair: "on-device AI (misread name, fixed)", you: "you", custom: "your rule" };
+const BY_LABEL = { rule: "a fixed rule", model: "on-device AI", repair: "on-device AI (misread name, fixed)", you: "you", custom: "your rule",
+  topic: "you (sensitive topic found on this computer)" };
 const isTypePh = (k) => /^\[[A-Z]+_\d+\]$/.test(k);
 
 // Preview mode (panel.html?preview=consent|downloading|locked) shows the first-run screens on a computer
@@ -32,6 +34,8 @@ const S = {
   seq: 0, masked: "", map: new Map(), byText: new Map(),
   asking: false,
   confirmed: false, // the user's explicit "I hid it myself" when Cloak could not check everything
+  // sensitive topics (health, legal, unannounced deals, personal beliefs): offered for hiding, the user decides
+  topicRule: [], topicModel: [], topicError: null, topicsKept: new Set(),
 };
 
 // Text the on-device check could not read (non-English letters) that is still visible to the cloud.
@@ -43,6 +47,24 @@ function needsConfirm() {
   if (visibleForeign().length) return "foreign";
   if (S.names.state === "error") return "error";
   return null;
+}
+
+// Sensitive-topic phrases that are still (partly) visible to the cloud and that the user has not chosen to keep.
+function allTopics() {
+  const out = [];
+  for (const t of [...S.topicRule, ...S.topicModel]) if (!out.some((o) => o.text === t.text)) out.push(t);
+  return out.filter((t) => occursIn(S.doc, t.text));
+}
+function visibleTopics() {
+  return allTopics().filter((t) => !S.topicsKept.has(t.text) && !S.revealed.has(t.text) && uncoveredIn(S.doc, t.text, S.pieces || []));
+}
+function hideTopics() {
+  for (const t of visibleTopics()) S.user.push({ text: t.text, type: t.type, by: "topic" });
+  recompute();
+}
+function keepTopics() {
+  for (const t of visibleTopics()) S.topicsKept.add(t.text);
+  render();
 }
 
 // ---------- DOM helpers (never innerHTML: all text is user or model content) ----------
@@ -116,7 +138,9 @@ function renderMasked(box, maskedPart) {
   const revealed = [...S.revealed].filter((t) => occursIn(maskedPart, t));
   const sugg = suggestions(maskedPart).filter((t) => !S.revealed.has(t));
   const foreign = unsupportedRuns(maskedPart);
-  const marks = [...revealed.map((t) => ["rev", t]), ...sugg.map((t) => ["sug", t]), ...foreign.map((t) => ["for", t])]
+  const topics = visibleTopics().filter((t) => occursIn(maskedPart, t.text));
+  const topicOf = new Map(topics.map((t) => [t.text, t.type]));
+  const marks = [...revealed.map((t) => ["rev", t]), ...topics.map((t) => ["topic", t.text]), ...sugg.map((t) => ["sug", t]), ...foreign.map((t) => ["for", t])]
     .sort((a, b) => b[1].length - a[1].length);
   const markRe = marks.length
     ? new RegExp(marks.map(([, t]) => `(?<![A-Za-z0-9])${escapeRe(t)}(?![A-Za-z0-9])`).join("|"), "g")
@@ -132,6 +156,10 @@ function renderMasked(box, maskedPart) {
       if (kind === "rev") {
         out.push(el("span", { class: "revealed", title: "You chose to send this to the cloud. Click to hide it again.",
           onclick: () => { S.revealed.delete(m[0]); recompute(); } }, m[0]));
+      } else if (kind === "topic") {
+        const type = topicOf.get(m[0]);
+        out.push(el("span", { class: "topic", dataset: { type }, title: `Sensitive (${describeTypes([type]).replace(/^1 /, "")}), still visible. Click to hide it.`,
+          onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect(), rangeOf(e.target), type); } }, m[0]));
       } else if (kind === "sug") {
         out.push(el("span", { class: "sug", title: "Looks like a name and is still visible. Click to hide it.",
           onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect(), rangeOf(e.target)); } }, m[0]));
@@ -191,9 +219,11 @@ function renderChecks() {
   if (n.state === "running" || n.state === "waiting") {
     if (!S.warm) add("busy", "On-device AI:", "loading into memory — about 30 s the first time after Chrome starts…");
     else {
-      let msg = n.total > 1 ? `checking names… part ${Math.min((n.done || 0) + 1, n.total)} of ${n.total}` : "checking names…";
+      const what = n.phase === "topics" ? "checking sensitive topics…" : "checking names…";
+      let msg = n.total > 1 ? `${what} part ${Math.min((n.done || 0) + 1, n.total)} of ${n.total}` : what;
       if (n.all > n.total && n.total > 0) msg += ` (${n.all - n.total} unchanged part${n.all - n.total === 1 ? "" : "s"} reused)`;
-      if (S.avgChunkMs && n.total > 1) msg += ` · about ${Math.round(S.avgChunkMs / 1000)} s each`;
+      const avg = n.phase === "topics" ? S.avgTopicMs : S.avgChunkMs;
+      if (avg && n.total > 1) msg += ` · about ${Math.round(avg / 1000)} s each`;
       add("busy", "On-device AI:", msg);
     }
   } else if (n.state === "done") {
@@ -219,6 +249,17 @@ function renderChecks() {
     "Cloak can only find names in English. Click a red part to hide it or add it to your rules.",
     el("button", { class: "ghost", onclick: openRulesWith }, "Open Your rules"));
   if (n.state !== "running" && n.state !== "waiting") {
+    const vt = visibleTopics(), all = allTopics();
+    const kept = all.filter((t) => S.topicsKept.has(t.text) && uncoveredIn(S.doc, t.text, S.pieces || []) && !S.revealed.has(t.text));
+    const list = (ts) => ts.map((t) => `${t.type}: ${t.text}`).join("\n");
+    const about = "Health, legal matters, unannounced deals and personal beliefs, found by Gemini Nano on this computer. Nothing is hidden unless you choose.";
+    if (vt.length) add("warn", "Sensitive:", `${describeTypes(vt.map((t) => t.type))} visible (purple)`, `${list(vt)}\n\n${about}`,
+      el("button", { class: "ghost", id: "hidetopics", onclick: hideTopics }, "Hide them"),
+      el("button", { class: "ghost", id: "keeptopics", onclick: keepTopics }, "Keep"));
+    else if (kept.length) add("warn", "Sensitive:", `${kept.length} kept visible (your choice)`, list(kept),
+      el("button", { class: "ghost", id: "hidetopics", onclick: () => { kept.forEach((t) => S.topicsKept.delete(t.text)); hideTopics(); } }, "Hide them"));
+    else if (S.topicError) add("warn", "Sensitive topics:", "check failed (names were still checked)", String(S.topicError));
+    else if (n.state === "done") add("ok", "Sensitive topics:", all.length ? `${all.length} hidden` : "none found", about);
     const sugg = visibleSuggestions();
     add(sugg.length ? "warn" : "ok", "Review:", sugg.length ? `${plural(sugg.length, "possible name", "possible names")} highlighted` : "nothing looks like a name");
   }
@@ -332,7 +373,8 @@ function renderAsk() {
   const action = "Ask cloud Gemini";
   btn.textContent = S.instrBusy ? "Checking your instruction…" : S.asking ? "Asking cloud Gemini…" : waiting ? "Waiting for the name check…"
     : !hasTask ? "Write an instruction first"
-    : unchecked && visible ? `${action} anyway (${visible} possible name${visible === 1 ? "" : "s"} visible)` : action;
+    : unchecked && visible ? `${action} anyway (${visible} possible name${visible === 1 ? "" : "s"} visible)`
+    : visibleTopics().length ? `${action} (${visibleTopics().length} sensitive detail${visibleTopics().length === 1 ? "" : "s"} visible)` : action;
   note.className = "fine center";
   if (!hasText) note.textContent = "";
   else if (!navigator.onLine) note.textContent = "You're offline. Connect to ask the cloud.";
@@ -378,12 +420,16 @@ const instrParts = () => [S.task, S.revise].filter((p) => p.trim());
 function applyCache() {
   S.model = [];
   S.repair = [];
+  S.topicModel = [];
+  S.topicError = null;
   let textPending = false, instrPending = false;
   for (const part of docParts()) {
     const c = nameCache.get(part);
     if (!c) { if (part === S.text) textPending = true; else instrPending = true; continue; }
     S.model.push(...c.ok);
     S.repair.push(...c.repaired);
+    S.topicModel.push(...c.topics);
+    S.topicError ||= c.topicError;
   }
   return { textPending, instrPending };
 }
@@ -399,7 +445,7 @@ function checkPart(part, onProgress) {
   if (nameCache.has(part)) return Promise.resolve();
   if (inflight.has(part)) return inflight.get(part);
   const job = (async () => {
-    const r = await AI.findNames(part, onProgress);
+    const r = await AI.findNames(part, (...a) => onProgress?.("names", ...a));
     const g0 = groundSpans(part, parseNameList(r.raw));
     const g = { ok: g0.ok.filter((x) => !isGeneric(x.text)), invented: g0.invented }; // "The Company" is not a company name
     const repaired = [], fixes = [];
@@ -410,8 +456,14 @@ function checkPart(part, onProgress) {
       }
     }
     const found = [...g.ok.map((x) => ({ ...x, by: "model" })), ...repaired];
+    // Then sensitive topics. A failure here never loses the names: the warning just says the topic check failed.
+    let topics = [], topicError = null;
+    try {
+      const t = await AI.findTopics(part, (...a) => onProgress?.("topics", ...a));
+      topics = groundTopics(part, parseTopicList(t.raw)).map((x) => ({ ...x, by: "model" }));
+    } catch (e) { topicError = e?.code || e?.message || "unknown error"; }
     // "Yi-Wen Chen" found -> also hide "Yi-Wen" where it appears alone ("Dear Yi-Wen,")
-    nameCache.set(part, { ok: [...found.filter((x) => x.by === "model"), ...nameParts(part, found)], repaired, fixes, ms: r.ms });
+    nameCache.set(part, { ok: [...found.filter((x) => x.by === "model"), ...nameParts(part, found)], repaired, fixes, ms: r.ms, topics, topicError });
     if (nameCache.size > 30) nameCache.delete(nameCache.keys().next().value);
     S.warm = true;
   })().finally(() => inflight.delete(part));
@@ -438,6 +490,8 @@ function onInputChange(src) {
   S.rule = ruleSpans(S.doc);
   S.user = S.user.filter((s) => occursIn(S.doc, s.text));
   S.revealed = new Set([...S.revealed].filter((t) => occursIn(S.doc, t)));
+  S.topicRule = topicRuleSpans(S.doc).map((x) => ({ ...x, by: "rule" }));
+  S.topicsKept = new Set([...S.topicsKept].filter((t) => occursIn(S.doc, t)));
   if (src !== "revise") $("result").hidden = true;
   clearTimeout(debounce);
   clearTimeout(instrDebounce);
@@ -455,10 +509,11 @@ async function runNames() {
   S.names = { ...S.names, state: "running" };
   render();
   try {
-    await checkPart(text, (done, total, all, lastMs) => {
-      if (lastMs) S.avgChunkMs = S.avgChunkMs ? (S.avgChunkMs + lastMs) / 2 : lastMs;
+    await checkPart(text, (phase, done, total, all, lastMs) => {
+      const avgKey = phase === "topics" ? "avgTopicMs" : "avgChunkMs";
+      if (lastMs) S[avgKey] = S[avgKey] ? (S[avgKey] + lastMs) / 2 : lastMs;
       if (seq !== S.seq) return;
-      S.names = { ...S.names, state: "running", done, total, all };
+      S.names = { ...S.names, state: "running", phase, done, total, all };
       renderChecks();
     });
   } catch (e) {
@@ -826,7 +881,7 @@ function placeNear(box, rect) {
   box.style.top = `${top + scrollY}px`;
 }
 
-function openMenu(word, rect, range) {
+function openMenu(word, rect, range, guessType) {
   menuWord = word.trim();
   if (!menuWord) return;
   closeReveal();
@@ -839,8 +894,9 @@ function openMenu(word, rect, range) {
   $("menusame").replaceChildren(...same.map(([ph, value]) => el("button", { class: "ph", dataset: { value },
     title: `Treat “${menuWord}” as the same as “${value}” (${ph}). This text only.`,
     onclick: () => hideAs({ same: value }) }, ph, el("small", {}, value.length > 18 ? value.slice(0, 17) + "…" : value))));
-  const guess = userType(menuWord);
-  $("menutypes").replaceChildren(...NEW_TYPES.map((t) => el("button", { class: `type${t === guess ? " guess" : ""}`, dataset: { type: t },
+  const guess = guessType || userType(menuWord);
+  const types = NEW_TYPES.includes(guess) ? NEW_TYPES : [guess, ...NEW_TYPES];
+  $("menutypes").replaceChildren(...types.map((t) => el("button", { class: `type${t === guess ? " guess" : ""}`, dataset: { type: t },
     title: t === guess ? "Best guess for this text. A new numbered label, this text only." : "A new numbered label, this text only.",
     onclick: () => hideAs({ type: t }) }, `[${t}]`)));
   const labels = [...new Set([...validGroups(S.groups).map((g) => g.replace), ...S.user.filter((x) => x.label).map((x) => x.label)])];

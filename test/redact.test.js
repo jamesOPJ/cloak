@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
   droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
+  parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -412,4 +413,49 @@ test("field labels from the rule pack are not flagged as possible names", () => 
     const { masked } = mask(s.text, ruleSpans(s.text));
     assert.deepEqual(suggestions(masked), [], name);
   }
+});
+
+// ---------- sensitive topics ----------
+test("topics: parse the model's lines in the formats small models produce", () => {
+  const raw = "HEALTH: lumbar disc herniation\n- DEAL: \"negotiating to acquire Chengguang Semiconductor\"\n**Legal**: settlement | court case\n" +
+    "PERSONAL: religion\nNONE\nHEALTH: <exact words>\nThe text mentions health.\n2. MEDICAL - an MRI.";
+  assert.deepEqual(parseTopicList(raw), [
+    { text: "lumbar disc herniation", type: "HEALTH" }, { text: "negotiating to acquire Chengguang Semiconductor", type: "DEAL" },
+    { text: "settlement", type: "LEGAL" }, { text: "court case", type: "LEGAL" }, { text: "religion", type: "PRIVATE" }, { text: "an MRI", type: "HEALTH" }]);
+});
+
+test("topics: only phrases that really occur are kept, in the text's own spelling", () => {
+  const text = "Patient was referred for an MRI. Diagnosis: Lumbar disc herniation.";
+  const got = groundTopics(text, [{ text: "an mri", type: "HEALTH" }, { text: "back problem", type: "HEALTH" }, { text: "lumbar disc herniation", type: "HEALTH" }]);
+  assert.deepEqual(got.map((x) => x.text), ["an MRI", "Lumbar disc herniation"]);
+});
+
+test("topics: fixed rules find diagnosis codes, diagnoses and doses in the user's letter, nothing in plain mail", () => {
+  const hr = SAMPLES.find((x) => x.name === "HR letter").text;
+  const got = topicRuleSpans(hr).map((x) => `${x.type}:${x.text}`);
+  assert.ok(got.includes("HEALTH:M51.26") && got.includes("HEALTH:lumbar disc herniation"), got.join(" | "));
+  assert.deepEqual(topicRuleSpans("Take metformin 500 mg twice a day.").map((x) => x.text), ["metformin 500 mg"]);
+  for (const s of SAMPLES.filter((x) => !["HR letter"].includes(x.name)))
+    assert.deepEqual(topicRuleSpans(s.text), [], s.name);
+});
+
+test("topics: a phrase counts as visible while any part of it is not hidden", () => {
+  const doc = "Re the Hollister & Vance settlement and Taipei Heng-An Hospital.";
+  const { pieces } = mask(doc, [{ text: "Hollister & Vance", type: "ORG" }, { text: "Taipei Heng-An Hospital", type: "ORG" }]);
+  assert.equal(uncoveredIn(doc, "Hollister & Vance settlement", pieces), true);
+  assert.equal(uncoveredIn(doc, "Taipei Heng-An Hospital", pieces), false);
+  assert.equal(describeTypes(["HEALTH", "HEALTH", "DEAL"]), "2 health details, 1 unannounced business detail");
+});
+
+test("topics: hiding a phrase gives the cloud a topic placeholder and restores exactly", () => {
+  const text = "Kevin was diagnosed with type 2 diabetes and takes metformin 500 mg.";
+  const { masked, map } = mask(text, [{ text: "type 2 diabetes", type: "HEALTH" }, { text: "metformin 500 mg", type: "HEALTH" }]);
+  assert.equal(masked, "Kevin was diagnosed with [HEALTH_1] and takes [HEALTH_2].");
+  assert.equal(unmask("Note: [HEALTH_1], on [health_2].", map), "Note: type 2 diabetes, on metformin 500 mg.");
+});
+
+test("a labeled value keeps its label's type even when its shape looks like something else", () => {
+  const text = "Medical Record No. 0047815532; call (415) 555-0142.";
+  const { masked } = mask(text, ruleSpans(text));
+  assert.equal(masked, "Medical Record No. [ID_1]; call [PHONE_1].");
 });

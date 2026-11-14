@@ -8,6 +8,8 @@
   --navy-ink: #f3f5f9;
   --amber: #e9a93a;
   --amber-soft: #fff4dc;
+  --violet: #7048c8;
+  --violet-soft: #f1ecfb;
   --green: #2f8a57;
   --red: #b4432f;
   --focus: #3b5bdb;
@@ -18,7 +20,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #1d1f24; --card: #262930; --ink: #e8e6e1; --muted: #a3a7b0; --line: #393d46;
-    --navy: #d9dfeb; --navy-ink: #1d2433; --amber: #e2b462; --amber-soft: #3a3121;
+    --navy: #d9dfeb; --navy-ink: #1d2433; --amber: #e2b462; --amber-soft: #3a3121; --violet: #b9a2f2; --violet-soft: #2f2842;
     --green: #6cc08f; --red: #e08a76; --focus: #8ea6ff;
   }
 }
@@ -89,6 +91,8 @@ textarea { min-height: 120px; }
 .ph:hover { filter: brightness(1.2); }
 .ph[data-by="you"] { box-shadow: inset 0 -2px 0 var(--amber); }
 .sug { background: var(--amber-soft); border-bottom: 2px dashed var(--amber); cursor: pointer; border-radius: 2px; }
+/* sensitive topic (health, legal, deal, personal) still visible: offered for hiding */
+.topic { background: var(--violet-soft); border-bottom: 2px dashed var(--violet); cursor: pointer; border-radius: 2px; }
 .revealed { text-decoration: underline dotted var(--red); text-underline-offset: 3px; cursor: pointer; }
 .tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 

@@ -27,6 +27,12 @@ const FAKE_ANSWERS = {
     "ORG: Shuguang Commercial Bank, Banqiao Branch\nPERSON: Chen, Yi-Wen\nORG: Taipei Heng-An Hospital\nORG: Chengguang Semiconductor\nPERSON: Chih-Hao Lin\nORG: Project Blue Whale",
   // rule-pack samples: everything private in them is a fixed format, so the names model finds nothing
   "Developer paste": "None", "Payment details": "None", "ID numbers": "None",
+  // sensitive-topic prompt answers (real-model quirks: an invented phrase, a phrase that is partly a name)
+  __topics: {
+    "HR letter": "HEALTH: lumbar disc herniation\nHEALTH: back pain\nDEAL: negotiating to acquire Chengguang Semiconductor",
+    "Legal email": "LEGAL: Hollister & Vance settlement",
+    "Clinic admin": "HEALTH: an MRI",
+  },
 };
 
 function fakeLanguageModel(answers, samples, startState) {
@@ -35,6 +41,7 @@ function fakeLanguageModel(answers, samples, startState) {
     if (prompt.includes("Rachel Moore") && !samples.some((x) => prompt.includes(JSON.stringify(x.text.slice(0, 40)).slice(1, -1)))) return "PERSON: Rachel Moore";
     // prompts arrive JSON-encoded (newlines escaped), so compare against the encoded form of each sample
     const s = samples.find((x) => prompt.includes(JSON.stringify(x.text.slice(0, 40)).slice(1, -1)));
+    if (/private topics/.test(prompt)) return (s && answers.__topics[s.name]) || "NONE";
     return s ? answers[s.name] : "None";
   };
   const text = (contents) => JSON.stringify(contents);
@@ -195,11 +202,13 @@ try {
       : fail(`rows: ${R.length}, misaligned ${misaligned}, mismatched ${JSON.stringify(mismatch.slice(0, 2))}`);
     if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-rows.png"), clip: { x: 0, y: 0, width: narrow ? 420 : 1280, height: 1100 } });
     if (useFake) {
-      const n0 = await page.evaluate(() => self.__onDevicePrompts.length);
+      const kinds = () => page.evaluate(() => self.__onDevicePrompts.map((p) => (/private topics/.test(p) ? "topics" : "names")));
+      const k0 = await kinds();
       await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, LONG + " Thanks again.");
       await wait(() => !/Waiting|checking/.test(document.getElementById("ask").textContent + document.getElementById("checks").textContent), null, 30000);
-      const n1 = await page.evaluate(() => self.__onDevicePrompts.length);
-      n1 - n0 === 1 ? pass("editing the end of a long text re-checks only that part (1 on-device call)") : fail(`re-checked ${n1 - n0} parts after a one-word edit`);
+      const added = (await kinds()).slice(k0.length);
+      added.join() === "names,topics" ? pass("editing the end of a long text re-checks only that part (1 names call + 1 topics call)")
+        : fail(`re-checked after a one-word edit: ${added.join(", ") || "nothing"}`);
     }
   }
   for (const s of SAMPLES) {
@@ -212,6 +221,37 @@ try {
     if (s.name === "Clinic admin") (/Fixed: 1 misread name/.test(checks) ? pass("misread name fixed, reported as a count") : fail(`no compact 'Fixed' line: ${checks}`));
     if (s.name === "Purchasing email") (!/Fixed/.test(checks) ? pass("'TYPE: ORG, …' output parsed: no bogus 'Fixed' lines") : fail(`bogus fixes: ${checks}`));
     if (/Marvin|Kevin|Zhihao|Chengguang/.test(checks)) fail("checks list hidden words");
+  }
+
+  // Sensitive topics: offered for hiding (purple), never hidden on their own; "Hide them" / "Keep" decide.
+  {
+    const setAndWait = async (t) => {
+      await page.evaluate((v) => { const ta = document.getElementById("text"); ta.value = v; ta.dispatchEvent(new Event("input")); }, t);
+      await wait(() => /Sensitive/.test(document.getElementById("checks").textContent) && !/checking/.test(document.getElementById("checks").textContent));
+    };
+    const HR = SAMPLES.find((x) => x.name === "HR letter");
+    await setAndWait(HR.text);
+    let checks = await page.$eval("#checks", (e) => e.textContent);
+    const marks = await page.$$eval("#rows .pv .topic", (es) => es.map((e) => e.textContent));
+    /Sensitive: 2 health details, 1 unannounced business detail visible/.test(checks)
+      ? pass(`topics flagged, not hidden: "${checks.match(/Sensitive:[^H]*/)[0].trim()}"`) : fail(`topic line wrong: ${checks}`);
+    marks.includes("lumbar disc herniation") && marks.includes("M51.26") && !marks.includes("back pain")
+      ? pass(`purple marks on visible topic phrases: ${marks.join(" | ")} (invented "back pain" dropped)`) : fail(`topic marks: ${marks.join(" | ")}`);
+    (await PV()).includes("lumbar disc herniation") ? pass("a sensitive topic stays visible until you choose") : fail("topic hidden without asking");
+    await page.evaluate(() => document.getElementById("hidetopics").click());
+    const pv = await PV();
+    checks = await page.$eval("#checks", (e) => e.textContent);
+    const still = ["lumbar disc herniation", "M51.26", "negotiating to acquire"].filter((v) => pv.includes(v));
+    !still.length && /\[HEALTH_1\]/.test(pv) && /\[DEAL_1\]/.test(pv) && /Sensitive topics: 3 hidden/.test(checks)
+      ? pass("'Hide them' hides every flagged phrase as [HEALTH_n] / [DEAL_n]") : fail(`after Hide them: still ${still.join(", ")} / ${checks}`);
+    const LEGAL = SAMPLES.find((x) => x.name === "Legal email");
+    await setAndWait(LEGAL.text);
+    const askText = await page.$eval("#ask", (e) => e.textContent);
+    /\(1 sensitive detail visible\)/.test(askText) ? pass(`Ask button says so: "${askText}"`) : fail(`ask label: ${askText}`);
+    await page.evaluate(() => document.getElementById("keeptopics").click());
+    checks = await page.$eval("#checks", (e) => e.textContent);
+    /Sensitive: 1 kept visible/.test(checks) && (await PV()).includes("settlement") && !/sensitive/.test(await page.$eval("#ask", (e) => e.textContent))
+      ? pass("'Keep' leaves the phrase visible and stops the warning") : fail(`after Keep: ${checks}`);
   }
 
   // User rules: a project code name that no model would recognise as private.

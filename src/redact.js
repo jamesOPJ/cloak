@@ -3,7 +3,7 @@
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB", "SECRET", "USER", "HOST", "HIDDEN"];
+export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB", "SECRET", "USER", "HOST", "HEALTH", "LEGAL", "DEAL", "PRIVATE", "HIDDEN"];
 // "CUSTOM" spans come from the user's own rules and carry their replacement word in `label`.
 
 // Fixed-format detectors: cheap, deterministic, never leave the device.
@@ -210,21 +210,24 @@ export function ruleSpans(text) {
     re.lastIndex = 0;
     for (const m of text.matchAll(re)) {
       const t = (m.groups?.v ?? m[0]).trim();
+      const labeled = m.groups?.v !== undefined;
       if (t.length < 3 || (keep && !keep(t))) continue;
       if (type === "SECRET") {
         // "token = None", "SECRET=$FROM_VAULT", "the token: was revoked", 'PIN 4321",' in quoted prose
         const v = t.includes("\n") ? t : t.replace(/[.,;:"'”’)\]}]+$/, "").replace(/^["'“‘]+/, "");
         if (!realValue(v, false, "strong") || STOP.has(v.toLowerCase()) || (/^[A-Za-z_]\w*$/.test(v) && !/\d/.test(v) && secretName(v))) continue;
         if (/^[A-Za-z_]+$/.test(v) && /\s=\s/.test(m[0])) continue; // code: "self.password = user"
-        out.push({ text: v, type, by: "rule" });
+        out.push({ text: v, type, by: "rule", labeled });
         continue;
       }
-      out.push({ text: t, type, by: "rule" });
+      out.push({ text: t, type, by: "rule", labeled });
     }
   }
   for (const s of [...secretAssignments(text), ...hostSpans(text), ...pathUsers(text)])
-    if (s.text.length >= 2) out.push({ ...s, by: "rule" });
-  return out;
+    if (s.text.length >= 2) out.push({ ...s, by: "rule", labeled: true });
+  // The same value found by a label ("Medical Record No. 0047815532") and by a bare shape (10 digits = phone):
+  // the label knows better, so labeled spans come first and mask() keeps the first type per value.
+  return out.sort((a, b) => b.labeled - a.labeled).map(({ labeled, ...s }) => s);
 }
 
 // A span only counts where it stands as whole words ("Al" must not match inside "Also").
@@ -585,7 +588,12 @@ export function wordDiff(a, b, maxWords = 1500) {
 const KIND_NAME = { PERSON: ["name", "names"], ORG: ["organisation", "organisations"], EMAIL: ["email", "emails"],
   PHONE: ["phone number", "phone numbers"], MONEY: ["amount", "amounts"], ACCOUNT: ["account or card detail", "account or card details"],
   ID: ["ID number", "ID numbers"], ADDRESS: ["address", "addresses"], DOB: ["date of birth", "dates of birth"],
-  SECRET: ["password or code", "passwords or codes"], USER: ["username", "usernames"], HOST: ["server address", "server addresses"], HIDDEN: ["hidden item", "hidden items"], CUSTOM: ["word from your rules", "words from your rules"] };
+  SECRET: ["password or code", "passwords or codes"], USER: ["username", "usernames"], HOST: ["server address", "server addresses"],
+  HEALTH: ["health detail", "health details"], LEGAL: ["legal detail", "legal details"], DEAL: ["unannounced business detail", "unannounced business details"],
+  PRIVATE: ["personal belief or status", "personal beliefs or statuses"], HIDDEN: ["hidden item", "hidden items"], CUSTOM: ["word from your rules", "words from your rules"] };
+export function describeTypes(types) {
+  return describeDropped(types.map((t) => `[${t}_1]`));
+}
 export function describeDropped(dropped) {
   const counts = {};
   for (const ph of dropped) {
@@ -630,4 +638,68 @@ export function alignRows(aText, bText, maxRows = 2000) {
   }
   flush();
   return out;
+}
+
+// ---------- sensitive topics (health, legal matters, unannounced deals, personal beliefs) ----------
+// Found by the on-device model (and a few fixed rules) and OFFERED for hiding, never hidden automatically:
+// the user decides. Each item is a short phrase that really occurs in the text.
+export const TOPIC_TYPES = ["HEALTH", "LEGAL", "DEAL", "PRIVATE"];
+const TOPIC_KIND = { HEALTH: "HEALTH", MEDICAL: "HEALTH", LEGAL: "LEGAL", LAW: "LEGAL", DEAL: "DEAL", BUSINESS: "DEAL",
+  PRIVATE: "PRIVATE", PERSONAL: "PRIVATE" };
+const TOPIC_LINE = /^\s*(?:[-*•]\s*|\d+[.)]\s*)?\**\s*(HEALTH|MEDICAL|LEGAL|LAW|DEAL|BUSINESS|PRIVATE|PERSONAL)\s*\**\s*[:\-–]\s*(.+)$/i;
+const TOO_VAGUE = /^(?:none|n\/a|nothing|health|medical|legal|deal|business|private|personal|the text|text|yes|no)$/i;
+export function parseTopicList(raw) {
+  const out = [];
+  for (const line of String(raw || "").split(/\r?\n/)) {
+    const m = line.match(TOPIC_LINE);
+    if (!m) continue;
+    for (let t of m[2].split(/\s*[|;]\s*/)) {
+      t = t.replace(/^["“'‘`*\s]+|["”'’`*\s.,]+$/g, "");
+      if (t.length >= 3 && t.length <= 100 && !TOO_VAGUE.test(t) && !/^<.*>$/.test(t)) out.push({ text: t, type: TOPIC_KIND[m[1].toUpperCase()] });
+    }
+  }
+  return out;
+}
+// Keep only phrases that occur in the text, in the text's own spelling (models change case or paraphrase).
+export function groundTopics(text, items) {
+  const out = [];
+  for (const it of items) {
+    let t = it.text;
+    if (!occursIn(text, t)) {
+      const i = text.toLowerCase().indexOf(t.toLowerCase());
+      if (i < 0) continue;
+      t = text.slice(i, i + t.length);
+      if (!occursIn(text, t)) continue;
+    }
+    if (STOP.has(t.toLowerCase()) || !out.every((o) => o.text !== t)) continue;
+    out.push({ text: t, type: it.type });
+  }
+  return out;
+}
+// Fixed rules that need no model: diagnosis codes, "diagnosis: ...", a medicine with its dose.
+const TOPIC_RULES = [
+  ["HEALTH", /\bICD-?(?:9|10|11)(?:-CM)?\s{0,3}(?:code\s{0,3})?[:#]?\s{0,3}(?<v>[A-TV-Z]\d{2}(?:\.\d{1,4}[A-Z]?)?)\b/g],
+  ["HEALTH", /\b(?:diagnosis|diagnosed with|condition)\s{0,3}[:\-–]?\s{0,3}(?<v>[A-Za-z0-9][\w'’-]*(?: [\w'’-]+){0,6}?)(?=\s*[,.;:)(\n]|\s+(?:and|ICD|on|in|since)\b|$)/gi],
+  ["HEALTH", /\b[A-Za-z][a-z]{3,}\s\d+(?:\.\d+)?\s?(?:mg|mcg|µg|ml|mL|IU)\b/g],
+];
+export function topicRuleSpans(text) {
+  const out = [];
+  for (const [type, re] of TOPIC_RULES) {
+    re.lastIndex = 0;
+    for (const m of text.matchAll(re)) {
+      const t = (m.groups?.v ?? m[0]).trim();
+      if (t.length >= 3 && !TOO_VAGUE.test(t) && !out.some((o) => o.text === t)) out.push({ text: t, type, by: "rule" });
+    }
+  }
+  return out;
+}
+// Is some occurrence of t in doc still (partly) visible, i.e. not entirely covered by hidden pieces?
+export function uncoveredIn(doc, t, pieces) {
+  for (const m of doc.matchAll(spanRegex(t))) {
+    for (let i = m.index; i < m.index + m[0].length; i++) {
+      if (/\s/.test(doc[i])) continue;
+      if (!pieces.some(([a, b]) => i >= a && i < b)) return true;
+    }
+  }
+  return false;
 }
