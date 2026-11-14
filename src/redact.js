@@ -399,3 +399,18 @@ export function wordDiff(a, b, maxWords = 1500) {
   const mark = (tokens, keep) => tokens.map((t, i) => ({ t, changed: /\S/.test(t) && !keep.has(i) }));
   return { a: mark(ta, keepA), b: mark(tb, keepB), kept: kept.length / Math.max(1, Math.max(n, m)), light: rawKept >= 0.7 };
 }
+
+// What the answer left out, grouped by kind, for a warning like "left out 2 ID numbers, 1 date of birth".
+const KIND_NAME = { PERSON: ["name", "names"], ORG: ["organisation", "organisations"], EMAIL: ["email", "emails"],
+  PHONE: ["phone number", "phone numbers"], MONEY: ["amount", "amounts"], ACCOUNT: ["account or card detail", "account or card details"],
+  ID: ["ID number", "ID numbers"], ADDRESS: ["address", "addresses"], DOB: ["date of birth", "dates of birth"],
+  SECRET: ["password or code", "passwords or codes"], HIDDEN: ["hidden item", "hidden items"], CUSTOM: ["word from your rules", "words from your rules"] };
+export function describeDropped(dropped) {
+  const counts = {};
+  for (const ph of dropped) {
+    const type = (ph.match(/^\[([A-Z]+)_\d+\]$/) || [])[1] || "CUSTOM";
+    counts[type] = (counts[type] || 0) + 1;
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])
+    .map(([t, n]) => `${n} ${(KIND_NAME[t] || KIND_NAME.HIDDEN)[n === 1 ? 0 : 1]}`).join(", ");
+}

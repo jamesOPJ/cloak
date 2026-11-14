@@ -65,10 +65,10 @@
   <section class="step askarea">
     <div class="label" id="tasklabel"><b>3</b> Ask the cloud to…</div>
     <div class="chips choose" id="presets" role="radiogroup" aria-labelledby="tasklabel">
-      <button role="radio" data-task="Rewrite this to be shorter and more polite." data-verb="Rewrite politely">Rewrite politely</button>
+      <button role="radio" data-keepall="1" data-task="Rewrite this to be more polite. Keep every fact, number and detail, and every placeholder." data-verb="Rewrite politely">Rewrite politely</button>
       <button role="radio" data-task="Summarize this in three bullet points." data-verb="Summarize">Summarize</button>
       <button role="radio" data-task="Draft a short, friendly reply to this message." data-verb="Draft a reply">Draft a reply</button>
-      <button role="radio" data-task="Fix the grammar and spelling. Keep the meaning." data-verb="Fix grammar">Fix grammar</button>
+      <button role="radio" data-keepall="1" data-task="Fix the grammar and spelling. Keep the meaning, every detail and every placeholder." data-verb="Fix grammar">Fix grammar</button>
       <button role="radio" data-task="custom" data-verb="Ask">Custom…</button>
     </div>
     <div id="customwrap" hidden>
@@ -86,6 +86,11 @@
         <label class="fine"><input type="checkbox" id="showchanges" checked> Highlight changes</label>
         <button id="copy" class="ghost small">Copy answer</button>
       </span></div>
+    <div id="dropwarn" class="dropwarn" hidden>
+      <span id="dropsummary"></span>
+      <button id="retrykeep" class="ghost small">Ask again, keep everything</button>
+      <details id="droplist"><summary>Show what is missing (only you can see this)</summary><ul id="dropitems"></ul></details>
+    </div>
     <p id="diffnote" class="fine" hidden></p>
     <div class="cols answers">
       <div class="card"><div class="label sub">Your original</div><div id="ansorig" class="answer"></div></div>

@@ -23,7 +23,8 @@ export const DEFAULTS = {
     "The user's text contains placeholders such as [PERSON_1], [ORG_2], [MONEY_1] or [EMAIL_1]. " +
     "Each one stands for a real value that was hidden for privacy. Treat placeholders as the real values. " +
     "Whenever you refer to one, write the placeholder exactly as given, including the square brackets and number. " +
-    "Never replace a placeholder with an invented name, number or address. Do not mention that placeholders exist.",
+    "Never replace a placeholder with an invented name, number or address. Do not mention that placeholders exist. " +
+    "Unless the user asks you to summarize, shorten or reply, keep every fact, number and placeholder from the text in your answer.",
   cloud_model: "gemini-3.5-flash-lite",
   chunk_chars: "1800",
 };

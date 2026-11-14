@@ -2,7 +2,7 @@ import * as AI from "./ai.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
-  alignedRows, nameParts, isGeneric, wordDiff,
+  alignedRows, nameParts, isGeneric, wordDiff, describeDropped,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -443,11 +443,13 @@ async function runNames() {
 }
 
 // ---------- cloud ----------
-async function ask() {
+// `extra` is appended to the instruction, e.g. when asking again to keep everything the first answer left out.
+async function ask(extra = "") {
   if (S.splitError) return;
   const masked = S.masked, map = new Map(S.map), noRestore = new Set(S.noRestore), original = S.text;
-  const task = (S.taskMode === "custom" ? S.maskedTask : S.task).trim();
+  const task = ((S.taskMode === "custom" ? S.maskedTask : S.task).trim() + (extra ? `\n\n${extra}` : "")).trim();
   const action = S.taskMode === "custom" ? "Custom request" : S.verb;
+  const keepAll = S.taskMode !== "custom" && S.keepAll; // rewrite / fix grammar must keep every detail
   S.asking = true;
   renderAsk();
   try {
@@ -471,8 +473,16 @@ async function ask() {
     $("raw").textContent = r.text;
     const where = r.source === "in_cloud" ? "cloud Gemini" : r.source || "cloud";
     const dropped = droppedPlaceholders(r.text, map);
+    // A rewrite or grammar fix that loses details is a problem worth saying plainly; a summary is expected to.
+    $("dropwarn").hidden = !(keepAll && dropped.length);
+    if (keepAll && dropped.length) {
+      $("dropsummary").textContent = `The answer left out ${dropped.length} item${dropped.length === 1 ? "" : "s"} from your text: ${describeDropped(dropped)}.`;
+      $("dropitems").replaceChildren(...dropped.map((ph) => el("li", {}, `${map.get(ph)}  (${ph})`)));
+      $("droplist").open = false;
+      $("retrykeep").onclick = () => ask(`Your previous answer left out some details. Include every one of these placeholders exactly as written: ${dropped.join(" ")}`);
+    }
     $("resultmeta").textContent = `Hidden on this computer · answered by ${where} in ${(r.ms / 1000).toFixed(1)} s` +
-      (dropped.length ? ` · not mentioned: ${dropped.join(" ")}` : "");
+      (!keepAll && dropped.length ? ` · ${dropped.length} item${dropped.length === 1 ? "" : "s"} not mentioned (normal for ${action.toLowerCase()})` : "");
     $("result").hidden = false;
     $("copy").onclick = async () => {
       await navigator.clipboard.writeText(unmask(r.text, map, noRestore));
@@ -594,6 +604,7 @@ $("task").addEventListener("input", onInputChange);
 function choose(btn) {
   for (const b of $("presets").querySelectorAll("button")) b.setAttribute("aria-checked", String(b === btn));
   S.verb = btn.dataset.verb;
+  S.keepAll = btn.dataset.keepall === "1";
   const custom = btn.dataset.task === "custom";
   S.taskMode = custom ? "custom" : "preset";
   S.task = custom ? $("task").value : btn.dataset.task;
@@ -602,7 +613,7 @@ function choose(btn) {
   onInputChange();
 }
 $("presets").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) choose(b); });
-$("ask").addEventListener("click", ask);
+$("ask").addEventListener("click", () => ask());
 $("showchanges").addEventListener("change", (e) => {
   document.querySelector(".answers").classList.toggle("nochanges", !e.target.checked || $("showchanges").disabled);
 });

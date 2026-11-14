@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
-  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric, wordDiff,
+  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric, wordDiff, describeDropped,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -269,4 +269,10 @@ test("wordDiff on a heavy rewrite: lone stop-words matched far apart don't count
   const g = wordDiff("Please call me tomorow about the the contract , thank you.", "Please call me tomorrow about the contract, thank you.");
   assert.equal(g.light, true);
   assert.deepEqual(g.b.filter((x) => x.changed).map((x) => x.t), ["tomorrow"]);
+});
+
+test("describeDropped groups what the answer left out by kind", () => {
+  assert.equal(describeDropped(["[ID_3]", "[DOB_1]", "[ID_1]", "[SECRET_2]", "Client A"]),
+    "2 ID numbers, 1 date of birth, 1 password or code, 1 word from your rules");
+  assert.equal(describeDropped([]), "");
 });

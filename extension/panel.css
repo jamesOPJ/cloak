@@ -220,3 +220,7 @@ body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 #rawwrap { margin-top: 12px; }
 #rawwrap .cols { margin-top: 8px; }
 #diffnote { margin: 0 0 8px; }
+.dropwarn { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; margin: 0 0 10px;
+  padding: 10px 12px; border: 1px solid var(--amber); background: var(--amber-soft); border-radius: 8px; font-size: 13.5px; }
+.dropwarn details { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink); margin: 0; }
+.dropwarn ul { margin: 6px 0 0; padding-left: 18px; }

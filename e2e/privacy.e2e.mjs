@@ -389,6 +389,45 @@ try {
       await pv.close();
     }
   }
+  // A rewrite that drops details must say so, and "Ask again, keep everything" must ask for exactly those items.
+  if (useFake && !startDownload) {
+    const dp = await browser.newPage();
+    await dp.setViewport({ width: 1280, height: 900 });
+    await dp.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES, "available");
+    await dp.setRequestInterception(true);
+    const asked = [];
+    const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "*" };
+    dp.on("request", (req) => {
+      if (!/generateContent/.test(req.url())) return req.continue();
+      if (req.method() === "OPTIONS") return req.respond({ status: 204, headers: CORS }); // CORS preflight
+      const body = req.postData() || "";
+      asked.push(body);
+      const full = /Include every one of these placeholders/i.test(body);
+      // complete answer = the masked text exactly as the cloud received it (every placeholder and rule word kept)
+      const sentText = (() => { try { return JSON.parse(body).contents[0].parts[0].text.split("\n---\n").pop(); } catch { return ""; } })();
+      const text = full ? `Hi! ${sentText}` : "Hi [PERSON_1], regarding the [ORG_1] settlement, please call me. Best regards.";
+      req.respond({ status: 200, contentType: "application/json", headers: CORS,
+        body: JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason: "STOP", index: 0 }] }) });
+    });
+    await dp.goto(`chrome-extension://${id}/panel.html`);
+    await dp.waitForFunction(() => !document.getElementById("app").hidden, { polling: 250, timeout: 20000 });
+    await dp.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, SAMPLES[0].text);
+    await dp.waitForFunction(() => !document.getElementById("ask").disabled, { polling: 250, timeout: 30000 });
+    await dp.evaluate(() => document.getElementById("ask").click());
+    await dp.waitForFunction(() => !document.getElementById("result").hidden, { polling: 250, timeout: 30000 });
+    const w1 = await dp.evaluate(() => ({ shown: document.getElementById("dropwarn").checkVisibility(), text: document.getElementById("dropsummary").textContent,
+      items: [...document.querySelectorAll("#dropitems li")].map((li) => li.textContent) }));
+    (w1.shown && /left out \d+ items/.test(w1.text) && w1.items.some((i) => i.includes("$185,000")))
+      ? pass(`dropped details are flagged: "${w1.text}"`) : fail(`no drop warning: ${JSON.stringify(w1)}`);
+    await dp.evaluate(() => { document.getElementById("result").hidden = true; document.getElementById("retrykeep").click(); });
+    await dp.waitForFunction(() => !document.getElementById("result").hidden, { polling: 250, timeout: 30000 });
+    const w2 = await dp.evaluate(() => document.getElementById("dropwarn").checkVisibility());
+    const retryBody = asked[asked.length - 1] || "";
+    (/Include every one of these placeholders/.test(retryBody) && /\[MONEY_1\]/.test(retryBody) && !/185,000/.test(retryBody) && !w2)
+      ? pass("'Ask again, keep everything' asks for the missing placeholders (no real values) and the warning clears")
+      : fail(`retry: warning still shown=${w2}, body has request=${/Include every/.test(retryBody)}`);
+    await dp.close();
+  }
   await checkHiddenInvariant("at the end");
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`);
   if (shot) { await page.screenshot({ path: shot, fullPage: true }); pass(`screenshot ${shot}`); }
