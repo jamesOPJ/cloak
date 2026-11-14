@@ -353,7 +353,7 @@ try {
 
   // Ask the real cloud model with the last sample.
   const before = bodies.length;
-  await page.evaluate(() => document.getElementById("ask").click());
+  await page.evaluate(() => { scrollTo(0, 0); document.getElementById("ask").click(); }); // start at the top: the answer must come into view by itself
   await wait(() => !document.getElementById("result").hidden || /failed/.test(document.getElementById("asknote").textContent), null, 90000);
   const note = await page.$eval("#asknote", (e) => e.textContent);
   if (/failed/.test(note)) fail(`cloud: ${note}`);
@@ -367,6 +367,41 @@ try {
     const inRaw = SAMPLES[3].expected.filter((v) => raw.includes(v));
     if (useFake) (inRaw.length ? fail(`cloud reply contains real values: ${inRaw}`) : pass("cloud reply contains placeholders only"));
   }
+  // The answer scrolls into view, can be copied from the bottom too, and can be revised again and again.
+  if (!/failed/.test(note)) {
+    await new Promise((r) => setTimeout(r, 1500));
+    // in view = the answer's heading is in the upper half of the window (at the very end of the page it can't go higher)
+    const pos = await page.$eval("#result", (e) => ({ top: e.getBoundingClientRect().top, h: innerHeight }));
+    (pos.top >= 0 && pos.top < pos.h / 2) ? pass(`answer scrolled into view (heading at ${Math.round(pos.top)}px of ${pos.h})`)
+      : fail(`answer not scrolled into view (heading at ${Math.round(pos.top)}px of ${pos.h})`);
+    const c2 = await page.evaluate(async () => {
+      let got = null;
+      Object.defineProperty(navigator.clipboard, "writeText", { value: async (t) => { got = t; }, configurable: true });
+      document.getElementById("copy2").click();
+      await new Promise((r) => setTimeout(r, 200));
+      return { got, shown: document.getElementById("answer").textContent };
+    });
+    c2.got && c2.got === c2.shown ? pass("bottom 'Copy answer' copies the answer shown") : fail("bottom copy mismatch");
+    await page.evaluate(() => { const r = document.getElementById("revise"); r.value = "Make it shorter and address it to Grace Liu instead."; r.dispatchEvent(new Event("input")); });
+    await wait(() => !document.getElementById("revisebtn").disabled, null, 30000);
+    const rp = await page.$eval("#revisepreview", (e) => e.textContent);
+    (!rp.includes("Grace Liu") && /\[PERSON_\d+\]/.test(rp)) ? pass(`revision instruction is protected: "${rp}"`) : fail(`revision not masked: ${rp}`);
+    const beforeRev = bodies.length;
+    await page.evaluate(() => document.getElementById("revisebtn").click());
+    await wait(() => document.querySelectorAll("#versions button").length === 2, null, 90000).catch(() => {});
+    const v = await page.evaluate(() => ({ n: document.querySelectorAll("#versions button").length, label: document.getElementById("anslabel").textContent,
+      left: document.getElementById("ansleft").textContent, box: document.getElementById("revise").value }));
+    (v.n === 2 && /version 2 of 2/.test(v.label) && v.left === "Version 1" && v.box === "")
+      ? pass("Revise adds version 2, compared with version 1, and clears the box") : fail(`revise: ${JSON.stringify(v)}`);
+    const revBody = bodies.slice(beforeRev).find((b) => /generateContent/.test(b.url))?.body || "";
+    (/Your current answer/.test(revBody) && !/Grace Liu|Kevin Liu|7730215/.test(revBody))
+      ? pass("revision request carries the previous answer, placeholders only") : fail("revision request content");
+    await page.evaluate(() => { document.getElementById("cmpwith").value = "orig"; document.getElementById("cmpwith").dispatchEvent(new Event("change")); });
+    (await page.$eval("#ansleft", (e) => e.textContent)) === "Your original" ? pass("compare can switch to your original") : fail("compare switch");
+    await page.evaluate(() => document.querySelector("#versions button").click());
+    /version 1 of 2/.test(await page.$eval("#anslabel", (e) => e.textContent)) ? pass("version 1 can be shown again") : fail("version switch");
+  }
+
   // Step 4 shows your original next to the answer.
   const ansOrig = await page.$eval("#ansorig", (e) => e.textContent);
   ansOrig === MIXED ? pass("step 4 left column is your original text") : fail("step 4 left column is not the original");
@@ -429,7 +464,13 @@ try {
       asked.push(body);
       const full = /Include every one of these placeholders/i.test(body);
       // complete answer = the masked text exactly as the cloud received it (every placeholder and rule word kept)
-      const sentText = (() => { try { return JSON.parse(body).contents[0].parts[0].text.split("\n---\n").pop(); } catch { return ""; } })();
+      const sentText = (() => {
+        try {
+          const t = JSON.parse(body).contents[0].parts[0].text;
+          const m = t.match(/Original text:\n([\s\S]*?)\n\n---\nYour current answer:/); // revision request
+          return m ? m[1] : t.split("\n---\n").pop();
+        } catch { return ""; }
+      })();
       const text = full ? `Hi! ${sentText}` : "Hi [PERSON_1], regarding the [ORG_1] settlement, please call me. Best regards.";
       req.respond({ status: 200, contentType: "application/json", headers: CORS,
         body: JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason: "STOP", index: 0 }] }) });

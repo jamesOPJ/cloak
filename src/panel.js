@@ -22,7 +22,8 @@ const SEP = "\n\n\u2042\u2042\u2042\n\n";
 const nameCache = new Map(); // part of the document -> on-device result, so editing one part never re-exposes the other
 
 const S = {
-  text: "", task: "", taskMode: "custom", doc: SEP, maskedTask: "", saved: [], // no built-in instructions: the user writes (and can save) their own
+  text: "", task: "", revise: "", taskMode: "custom", doc: SEP + SEP, maskedTask: "", maskedRevise: "", saved: [],
+  conv: null, // { key, original, masked, versions: [{ raw, map, noRestore, sent, ms, source }], cur } // no built-in instructions: the user writes (and can save) their own
   rule: [], model: [], repair: [], user: [],
   groups: [], custom: [], noRestore: new Set(),
   revealed: new Set(),
@@ -35,7 +36,7 @@ const S = {
 
 // Text the on-device check could not read (non-English letters) that is still visible to the cloud.
 function visibleForeign() {
-  return unsupportedRuns(S.masked + "\n" + (S.taskMode === "custom" ? S.maskedTask : ""));
+  return unsupportedRuns([S.masked, S.maskedTask, S.maskedRevise].join("\n"));
 }
 // Sending needs an explicit confirmation whenever Cloak could not check everything itself.
 function needsConfirm() {
@@ -64,10 +65,9 @@ function recompute() {
   const { masked, map, noRestore, pieces } = mask(S.doc, spans);
   S.noRestore = noRestore;
   S.pieces = pieces;
-  const i = masked.indexOf(SEP);
-  S.splitError = i < 0; // cannot happen unless a span crossed the separator; then nothing may be sent
-  S.masked = i < 0 ? "" : masked.slice(0, i);
-  S.maskedTask = i < 0 ? "" : masked.slice(i + SEP.length);
+  const parts = masked.split(SEP);
+  S.splitError = parts.length !== 3; // cannot happen unless a span crossed a separator; then nothing may be sent
+  [S.masked, S.maskedTask, S.maskedRevise] = S.splitError ? ["", "", ""] : parts;
   S.map = map;
   S.byText = new Map();
   for (const s of allSpans()) if (!S.byText.has(s.text) || s.by === "you") S.byText.set(s.text, s.by);
@@ -94,6 +94,8 @@ function renderPreview() {
   }
   renderMasked($("taskpreview"), S.taskMode === "custom" ? S.maskedTask : "");
   $("sentas").hidden = !S.task.trim();
+  renderMasked($("revisepreview"), S.maskedRevise);
+  $("revsentas").hidden = !S.revise.trim();
   $("savetask").disabled = !S.task.trim() || S.saved.includes(S.task.trim());
 }
 
@@ -105,7 +107,7 @@ function tokenRe() {
 }
 
 function visibleSuggestions() {
-  return [...new Set([...suggestions(S.masked), ...(S.taskMode === "custom" ? suggestions(S.maskedTask) : [])])]
+  return [...new Set([...suggestions(S.masked), ...suggestions(S.maskedTask), ...suggestions(S.maskedRevise)])]
     .filter((t) => !S.revealed.has(t));
 }
 
@@ -347,6 +349,7 @@ function render() {
   renderChecks();
   renderAsk();
   renderCopy();
+  renderRevise();
   $("counts").textContent = S.text.trim() ? `${S.map.size} hidden` : "";
 }
 
@@ -360,7 +363,7 @@ addEventListener("resize", autosize);
 
 // ---------- on-device name check ----------
 function docParts() {
-  return [S.text, S.taskMode === "custom" ? S.task : ""].filter((p) => p.trim());
+  return [S.text, S.task, S.revise].filter((p) => p.trim());
 }
 
 function applyCache() {
@@ -384,17 +387,19 @@ function namesDone(fixes, ms) {
 }
 
 let debounce;
-function onInputChange() {
+// src === "revise": typing a revision keeps the current answer on screen.
+function onInputChange(src) {
   S.text = $("text").value;
-  if (S.taskMode === "custom") S.task = $("task").value;
+  S.task = $("task").value;
+  S.revise = $("revise").value;
   S.seq++;
   S.confirmed = false;
-  S.doc = S.text + SEP + (S.taskMode === "custom" ? S.task : ""); // text first, so placeholders number in reading order
+  S.doc = [S.text, S.task, S.revise].join(SEP); // text first, so placeholders number in reading order
   S.custom = customSpans(S.doc, S.groups);
   S.rule = ruleSpans(S.doc);
   S.user = S.user.filter((s) => occursIn(S.doc, s.text));
   S.revealed = new Set([...S.revealed].filter((t) => occursIn(S.doc, t)));
-  $("result").hidden = true;
+  if (src !== "revise") $("result").hidden = true;
   clearTimeout(debounce);
   const { pending, fixes, ms } = applyCache();
   if (!S.text.trim()) S.names = { state: "idle", ms: null, count: 0, fixes: [], error: null };
@@ -445,59 +450,121 @@ async function runNames() {
 }
 
 // ---------- cloud ----------
-// `extra` is appended to the instruction, e.g. when asking again to keep everything the first answer left out.
-async function ask(extra = "") {
-  if (S.splitError) return;
-  const masked = S.masked, map = new Map(S.map), noRestore = new Set(S.noRestore), original = S.text;
-  const task = ((S.taskMode === "custom" ? S.maskedTask : S.task).trim() + (extra ? `\n\n${extra}` : "")).trim();
+// ---------- asking and revising ----------
+// A conversation starts with "Ask cloud Gemini"; each revision adds a version. Everything sent is placeholders only.
+const convFresh = () => S.conv && S.conv.key === S.text + SEP + S.task;
+const pct = (x) => Math.round(x * 100);
 
+async function sendToCloud(task, body) {
   S.asking = true;
   renderAsk();
   try {
-    const r = await AI.askCloud(task, masked);
-    // Step 4: your original (left) vs the answer restored on this computer (right), with track-changes
-    // highlights so it is obvious what the AI actually changed.
-    const restored = unmask(r.text, map, noRestore);
-    const d = wordDiff(original, restored);
-    const paint = (box, tokens, cls) => box.replaceChildren(...tokens.map((x) => (x.changed ? el("span", { class: cls }, x.t) : x.t)));
-    paint($("ansorig"), d ? d.a : [{ t: original, changed: false }], "del");
-    paint($("answer"), d ? d.b : [{ t: restored, changed: false }], "add");
-    const mostlyNew = !d || d.kept < 0.3;
-    $("diffnote").hidden = false;
-    $("diffnote").textContent = !d ? "Too long to highlight the changes."
-      : mostlyNew ? "The answer is mostly new text, so changes are not highlighted."
-      : `Kept about ${Math.round(d.kept * 100)}% of your wording. Green = new in the answer, red = removed from your text.`;
-    $("showchanges").disabled = mostlyNew;
-    document.querySelector(".answers").classList.toggle("nochanges", mostlyNew || !$("showchanges").checked);
-    $("anslabel").textContent = "Answer";
-    $("sentraw").textContent = `${task}\n\n---\n${masked}`;
-    $("raw").textContent = r.text;
-    const where = r.source === "in_cloud" ? "cloud Gemini" : r.source || "cloud";
-    const dropped = droppedPlaceholders(r.text, map);
-    // Cloak can't know whether the user wanted a summary or a full rewrite, so it just says what is missing
-    // and offers to ask again keeping everything.
-    $("dropwarn").hidden = !dropped.length;
-    if (dropped.length) {
-      $("dropsummary").textContent = `The answer doesn't include ${dropped.length} item${dropped.length === 1 ? "" : "s"} from your text: ${describeDropped(dropped)}.`;
-      $("dropitems").replaceChildren(...dropped.map((ph) => el("li", {}, `${map.get(ph)}  (${ph})`)));
-      $("droplist").open = false;
-      $("retrykeep").onclick = () => ask(`Your previous answer left out some details. Include every one of these placeholders exactly as written: ${dropped.join(" ")}`);
-    }
-    $("resultmeta").textContent = `Hidden on this computer · answered by ${where} in ${(r.ms / 1000).toFixed(1)} s`;
-    $("result").hidden = false;
-    $("copy").onclick = async () => {
-      await navigator.clipboard.writeText(unmask(r.text, map, noRestore));
-      $("copy").textContent = "Copied";
-      setTimeout(() => { $("copy").textContent = "Copy answer"; }, 1500);
-    };
-    $("asknote").textContent = "";
-  } catch (e) {
-    $("asknote").textContent = `Cloud request failed: ${e?.code || ""} ${String(e?.message || e).slice(0, 160)}`;
-    $("asknote").className = "fine center warn";
+    return await AI.askCloud(task, body);
   } finally {
     S.asking = false;
     renderAsk();
   }
+}
+
+async function ask() {
+  if (S.splitError) return;
+  const masked = S.masked, task = S.maskedTask.trim();
+  try {
+    const r = await sendToCloud(task, masked);
+    S.conv = { key: S.text + SEP + S.task, original: S.text, masked, versions: [], cur: 0 };
+    pushVersion(r, `${task}\n\n---\n${masked}`);
+    $("asknote").textContent = "";
+  } catch (e) {
+    $("asknote").textContent = `Cloud request failed: ${e?.code || ""} ${String(e?.message || e).slice(0, 160)}`;
+    $("asknote").className = "fine center warn";
+  }
+}
+
+// `instr` is already placeholder-only: the masked revision box, or a generated "keep everything" request.
+async function revise(instr) {
+  const c = S.conv;
+  if (!c || !convFresh() || !instr.trim()) return;
+  const prev = c.versions[c.cur];
+  const task = `Revise your current answer as follows: ${instr.trim()}`;
+  const body = `Original text:\n${c.masked}\n\n---\nYour current answer:\n${prev.raw}`;
+  $("revisenote").textContent = "Revising…";
+  try {
+    const r = await sendToCloud(task, body);
+    pushVersion(r, `${task}\n\n---\n${body}`);
+    $("revise").value = "";
+    onInputChange("revise");
+    $("revisenote").textContent = "";
+  } catch (e) {
+    $("revisenote").textContent = `Cloud request failed: ${e?.code || ""} ${String(e?.message || e).slice(0, 160)}`;
+  }
+}
+
+function pushVersion(r, sent) {
+  const c = S.conv;
+  c.versions.push({ raw: r.text, map: new Map(S.map), noRestore: new Set(S.noRestore), sent, ms: r.ms, source: r.source });
+  c.cur = c.versions.length - 1;
+  $("cmpwith").value = c.cur > 0 ? "prev" : "orig";
+  showVersion(c.cur);
+  $("result").hidden = false;
+  renderRevise();
+  // make it obvious that an answer arrived
+  setTimeout(() => $("result").scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+}
+
+function showVersion(k) {
+  const c = S.conv, v = c.versions[k], n = c.versions.length;
+  c.cur = k;
+  const restored = unmask(v.raw, v.map, v.noRestore);
+  const vsPrev = k > 0 && $("cmpwith").value === "prev";
+  const base = vsPrev ? unmask(c.versions[k - 1].raw, c.versions[k - 1].map, c.versions[k - 1].noRestore) : c.original;
+  const d = wordDiff(base, restored);
+  const paint = (box, tokens, cls) => box.replaceChildren(...tokens.map((x) => (x.changed ? el("span", { class: cls }, x.t) : x.t)));
+  paint($("ansorig"), d ? d.a : [{ t: base, changed: false }], "del");
+  paint($("answer"), d ? d.b : [{ t: restored, changed: false }], "add");
+  const mostlyNew = !d || d.kept < 0.3;
+  $("diffnote").hidden = false;
+  $("diffnote").textContent = !d ? "Too long to highlight the changes."
+    : mostlyNew ? "Mostly new text, so changes are not highlighted."
+    : `Kept about ${pct(d.kept)}% of ${vsPrev ? "the previous version" : "your wording"}. Green = new, red = removed.`;
+  $("showchanges").disabled = mostlyNew;
+  document.querySelector(".answers").classList.toggle("nochanges", mostlyNew || !$("showchanges").checked);
+  $("anslabel").textContent = n > 1 ? `Answer — version ${k + 1} of ${n}` : "Answer";
+  $("ansleft").textContent = vsPrev ? `Version ${k}` : "Your original";
+  $("ansright").textContent = `${n > 1 ? `Version ${k + 1}` : "Answer"} · restored on this computer`;
+  $("cmpwrap").hidden = k === 0;
+  $("versions").replaceChildren(...(n > 1 ? c.versions.map((_, i) => el("button", { "aria-current": String(i === k),
+    title: `Show version ${i + 1}`, onclick: () => showVersion(i) }, String(i + 1))) : []));
+  $("sentraw").textContent = v.sent;
+  $("raw").textContent = v.raw;
+  // Only items from YOUR TEXT count as left out (names you typed in an instruction don't).
+  const fromText = [...v.map.keys()].filter((ph) => c.masked.includes(ph));
+  const dropped = droppedPlaceholders(v.raw, new Map(fromText.map((ph) => [ph, v.map.get(ph)])));
+  $("dropwarn").hidden = !dropped.length;
+  if (dropped.length) {
+    $("dropsummary").textContent = `This version doesn't include ${dropped.length} item${dropped.length === 1 ? "" : "s"} from your text: ${describeDropped(dropped)}.`;
+    $("dropitems").replaceChildren(...dropped.map((ph) => el("li", {}, `${v.map.get(ph)}  (${ph})`)));
+    $("droplist").open = false;
+    $("retrykeep").onclick = () => revise(`Your current answer left out some details. Include every one of these placeholders exactly as written: ${dropped.join(" ")}`);
+  }
+  const where = v.source === "in_cloud" ? "cloud Gemini" : v.source || "cloud";
+  $("resultmeta").textContent = `Hidden on this computer · answered by ${where} in ${(v.ms / 1000).toFixed(1)} s`;
+  const copy = async (btn) => {
+    await navigator.clipboard.writeText(restored);
+    btn.textContent = "Copied";
+    setTimeout(() => { btn.textContent = "Copy answer"; }, 1500);
+  };
+  $("copy").onclick = () => copy($("copy"));
+  $("copy2").onclick = () => copy($("copy2"));
+}
+
+function renderRevise() {
+  const n = S.names.state, btn = $("revisebtn");
+  const waiting = n === "running" || n === "waiting";
+  const confirm = needsConfirm();
+  btn.disabled = S.asking || !S.conv || !convFresh() || !S.revise.trim() || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
+  btn.textContent = S.asking ? "Revising…" : waiting && S.revise.trim() ? "Waiting for the name check…" : "Revise";
+  if (!S.asking && S.revise.trim() && confirm && !S.confirmed) $("revisenote").textContent = "Cloak could not check everything. Confirm in step 3 first.";
+  else if (!S.asking && $("revisenote").textContent.startsWith("Cloak could not")) $("revisenote").textContent = "";
 }
 
 // ---------- device setup ----------
@@ -606,7 +673,10 @@ async function loadRules() {
 
 // ---------- wiring ----------
 $("text").addEventListener("input", () => { autosize(); onInputChange(); });
-$("task").addEventListener("input", onInputChange);
+$("revise").addEventListener("input", () => onInputChange("revise"));
+$("revisebtn").addEventListener("click", () => revise(S.maskedRevise));
+$("cmpwith").addEventListener("change", () => S.conv && showVersion(S.conv.cur));
+$("task").addEventListener("input", () => onInputChange());
 // ---------- your saved instructions (no built-in presets; saved only in chrome.storage.local) ----------
 function renderSaved() {
   $("saved").replaceChildren(...S.saved.map((t, i) => el("span", { class: "savedchip" },
@@ -727,7 +797,7 @@ document.addEventListener("mousedown", (e) => {
 function selectionInPreview() {
   const sel = document.getSelection();
   if (!sel || sel.isCollapsed) return null;
-  if (!$("rows").contains(sel.anchorNode) && !$("taskpreview").contains(sel.anchorNode)) return null;
+  if (!$("rows").contains(sel.anchorNode) && !$("taskpreview").contains(sel.anchorNode) && !$("revisepreview").contains(sel.anchorNode)) return null;
   const t = sel.toString().trim();
   if (t.length < 2 || /\[[A-Z]+_\d+\]/.test(t) || !occursIn(S.doc, t)) return null;
   return { text: t, rect: sel.getRangeAt(0).getBoundingClientRect() };
@@ -745,7 +815,7 @@ function showChip() {
   chip.style.left = `${Math.max(8, Math.min(s.rect.right + scrollX - w, innerWidth - w - 8))}px`;
   chip.style.top = `${s.rect.bottom + scrollY + 4}px`;
 }
-for (const id of ["rows", "taskpreview"]) {
+for (const id of ["rows", "taskpreview", "revisepreview"]) {
   $(id).addEventListener("mouseup", () => setTimeout(showChip, 0));
   $(id).addEventListener("keyup", (e) => { if (e.shiftKey) showChip(); });
 }

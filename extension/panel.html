@@ -82,17 +82,34 @@
         <label class="fine"><input type="checkbox" id="showchanges" checked> Highlight changes</label>
         <button id="copy" class="ghost small">Copy answer</button>
       </span></div>
+    <div class="vbar">
+      <span id="versions" class="chips versions" aria-label="Versions"></span>
+      <label class="fine cmp" id="cmpwrap" hidden>Compare with
+        <select id="cmpwith"><option value="prev">the previous version</option><option value="orig">your original</option></select></label>
+    </div>
     <div id="dropwarn" class="dropinfo" hidden>
       <span id="dropsummary"></span>
       <button id="retrykeep" class="ghost small">Ask again, keep everything</button>
-      <details id="droplist"><summary>Show what is missing (only you can see this)</summary><ul id="dropitems"></ul></details>
+      <details id="droplist"><summary>Show which ones (only you can see this)</summary><ul id="dropitems"></ul></details>
     </div>
     <p id="diffnote" class="fine" hidden></p>
     <div class="cols answers">
-      <div class="card"><div class="label sub">Your original</div><div id="ansorig" class="answer"></div></div>
+      <div class="card"><div class="label sub" id="ansleft">Your original</div><div id="ansorig" class="answer"></div></div>
       <div class="card"><div class="label sub" id="ansright">Answer · restored on this computer</div><div id="answer" class="answer"></div></div>
     </div>
-    <p id="resultmeta" class="fine"></p>
+    <div class="ansfoot">
+      <p id="resultmeta" class="fine"></p>
+      <button id="copy2" class="ghost small">Copy answer</button>
+    </div>
+    <div class="revise">
+      <label for="revise" class="label sub">Revise this answer <span class="fine">as many times as you like · protected too</span></label>
+      <textarea id="revise" rows="2" placeholder="e.g. Make it shorter. / Use a warmer tone. / Put the account number back."></textarea>
+      <div class="taskrow">
+        <p class="fine sentas" id="revsentas" hidden>Sent as: <span id="revisepreview" class="inlineprev"></span></p>
+        <button id="revisebtn" class="primary small" disabled>Revise</button>
+      </div>
+      <p id="revisenote" class="fine"></p>
+    </div>
     <details id="rawwrap">
       <summary>What the cloud actually received and returned</summary>
       <div class="cols">
