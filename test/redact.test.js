@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
-  droppedPlaceholders, suggestions, leaks, occursIn, customSpans,
+  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -133,4 +133,16 @@ test("custom rules win over an overlapping on-device span", () => {
 test("custom rules: invalid groups are ignored (empty word list, placeholder-looking replacement)", () => {
   const bad = [{ replace: "", words: ["Acme"] }, { replace: "[PERSON_1]", words: ["Acme"] }, { replace: "Client B", words: [" ", ""] }];
   assert.deepEqual(customSpans("Acme pays", bad), []);
+});
+
+test("unsupported text: non-Latin letter runs are reported; English, accents, symbols and Greek units are not", () => {
+  assert.deepEqual(unsupportedRuns("Please call 王小明 at the 台北 office. 김민수 too."), ["王小明", "台北", "김민수"]);
+  assert.deepEqual(unsupportedRuns("Café résumé for José — 5 μg, €20, 100% ✓, [PERSON_1]."), []);
+});
+
+test("unsupported text disappears once a user rule covers it", () => {
+  const text = "Please call 王小明 tomorrow.";
+  const { masked } = mask(text, customSpans(text, [{ replace: "Client W", words: ["王小明"] }]));
+  assert.equal(masked, "Please call Client W tomorrow.");
+  assert.deepEqual(unsupportedRuns(masked), []);
 });

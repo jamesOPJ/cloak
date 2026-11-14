@@ -143,6 +143,36 @@ try {
     .then(() => pass("rule saved and loaded again in a new panel"), () => fail("rule was not saved"));
   await saved.close();
 
+  // Non-English text cannot be checked on-device: the user must cover it with a rule (or confirm explicitly).
+  const FOREIGN_SECRETS = ["王小明"];
+  const MIXED = SAMPLES[3].text + " Re: Project Falcon. The Falcon budget is tight. Please cc 王小明.";
+  const setText = (t) => page.evaluate((v) => { const ta = document.getElementById("text"); ta.value = v; ta.dispatchEvent(new Event("input")); }, t);
+  const askState = () => page.evaluate(() => ({ disabled: document.getElementById("ask").disabled,
+    confirm: !document.getElementById("confirmwrap").hidden, checks: document.getElementById("checks").textContent }));
+  const settle = () => wait(() => !/Waiting|checking/.test(document.getElementById("ask").textContent + document.getElementById("checks").textContent), null, 30000);
+  await setText(MIXED); await settle();
+  let st = await askState();
+  (/Not English/.test(st.checks) && /王小明/.test(st.checks) && st.disabled && st.confirm)
+    ? pass("mixed text: '王小明' flagged as not checkable, sending locked") : fail(`mixed text not locked: ${JSON.stringify(st).slice(0, 300)}`);
+  if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-foreign.png"), fullPage: true });
+  await page.evaluate(() => [...document.querySelectorAll("#checks button")].find((b) => /Open Your rules/.test(b.textContent)).click());
+  await page.evaluate(() => {
+    const r = document.querySelector("#rulelist .rule:last-child");
+    const rep = r.querySelector(".r-replace"); rep.value = "Client W"; rep.dispatchEvent(new Event("input"));
+  });
+  await settle();
+  st = await askState();
+  (!/Not English/.test(st.checks) && !st.disabled && !st.confirm)
+    ? pass("after adding '王小明' to Your rules: warning gone, sending allowed") : fail(`still locked after rule: ${JSON.stringify(st).slice(0, 300)}`);
+  await setText("王小明的電話是 0912-345-678,請他明天回電。"); await settle();
+  st = await askState();
+  if (st.disabled && st.confirm) {
+    await page.evaluate(() => document.getElementById("confirm").click());
+    const after = await askState();
+    !after.disabled ? pass("all-Chinese text: locked until the user confirms") : fail("confirm did not unlock");
+  } else fail(`all-Chinese text not locked: ${JSON.stringify(st).slice(0, 200)}`);
+  await setText(MIXED); await settle();
+
   // A custom instruction can contain private data too; it must be protected like the text.
   const INSTRUCTION = "Write it as a reply to Kevin Liu and mention invoice INV-20931 and 650-555-0111.";
   const INSTRUCTION_SECRETS = ["Kevin Liu", "INV-20931", "650-555-0111"];
@@ -172,7 +202,7 @@ try {
   if (!sent.length) fail("no cloud request was captured");
 
   // The privacy assertion: nothing sensitive in ANY request body the panel ever sent.
-  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS];
+  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...FOREIGN_SECRETS];
   const leaked = useFake ? all.filter((v) => bodies.some((b) => b.body.includes(v))) : [];
   if (useFake) (leaked.length ? fail(`LEAKED in network requests: ${leaked.join(" ; ")}`) : pass(`0 of ${all.length} sensitive values in ${bodies.length} network request bodies`));
   if (useFake) {

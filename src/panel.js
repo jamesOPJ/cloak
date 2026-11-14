@@ -1,7 +1,7 @@
 import * as AI from "./ai.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
-  suggestions, occursIn, guessType, TYPES, customSpans, validGroups,
+  suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -29,7 +29,19 @@ const S = {
   names: { state: "idle", ms: null, count: 0, fixes: [], error: null },
   seq: 0, masked: "", map: new Map(), byText: new Map(),
   asking: false,
+  confirmed: false, // the user's explicit "I hid it myself" when Cloak could not check everything
 };
+
+// Text the on-device check could not read (non-English letters) that is still visible to the cloud.
+function visibleForeign() {
+  return unsupportedRuns(S.masked + "\n" + (S.taskMode === "custom" ? S.maskedTask : ""));
+}
+// Sending needs an explicit confirmation whenever Cloak could not check everything itself.
+function needsConfirm() {
+  if (visibleForeign().length) return "foreign";
+  if (S.names.state === "error") return "error";
+  return null;
+}
 
 // ---------- DOM helpers (never innerHTML: all text is user or model content) ----------
 function el(tag, props = {}, ...kids) {
@@ -153,7 +165,8 @@ function renderChecks() {
   if (n.state === "running" || n.state === "waiting") {
     ul.append(check("busy", el("b", {}, "On-device AI: "), S.warm ? "checking for names…" : "loading into memory (first time can take ~30 s), then checking for names…"));
   } else if (n.state === "done") {
-    ul.append(check("ok", el("b", {}, "On-device AI: "), `${n.count} name${n.count === 1 ? "" : "s"}, compan${n.count === 1 ? "y" : "ies"} or address${n.count === 1 ? "" : "es"} hidden in ${(n.ms / 1000).toFixed(1)} s. Your text never left this computer.`));
+    const scope = visibleForeign().length ? " (English parts only)" : "";
+    ul.append(check(scope ? "warn" : "ok", el("b", {}, "On-device AI: "), `${n.count} name${n.count === 1 ? "" : "s"}, compan${n.count === 1 ? "y" : "ies"} or address${n.count === 1 ? "" : "es"} hidden in ${(n.ms / 1000).toFixed(1)} s${scope}. Your text never left this computer.`));
     for (const f of n.fixes) ul.append(check("warn", el("b", {}, "Fixed: "), `the model misread a name as "${f.from}", so "${f.to}" was hidden too.`));
   } else if (n.state === "skipped") {
     ul.append(check("bad", el("b", {}, "On-device AI: "), deviceText(S.device) + " Names were NOT checked automatically — read the preview and click any name to hide it."));
@@ -167,6 +180,13 @@ function renderChecks() {
     ul.append(check("ok", el("b", {}, "Your rules: "), `${new Set(ruleHits.map((c) => c.text.toLowerCase())).size} word${ruleHits.length === 1 ? "" : "s"} replaced with ${labels.map((l) => `"${l}"`).join(", ")}.`));
     const clash = labels.filter((l) => occursIn(S.doc, l));
     if (clash.length) ul.append(check("warn", el("b", {}, "Rule warning: "), `${clash.map((l) => `"${l}"`).join(", ")} already appear${clash.length === 1 ? "s" : ""} in your text, so the answer can't tell them apart. Pick a more unusual replacement word.`));
+  }
+  const foreign = visibleForeign();
+  if (foreign.length) {
+    const shown = foreign.slice(0, 4).map((f) => `“${f}”`).join(", ") + (foreign.length > 4 ? ` and ${foreign.length - 4} more` : "");
+    ul.append(check("bad", el("b", {}, "Not English: "),
+      `Cloak can only find names in English, so it can't check ${shown}. Add every private word there to Your rules (or select it and press Hide selected text).`,
+      el("button", { class: "ghost", onclick: openRulesWith }, "Open Your rules")));
   }
   if (taskHidden) ul.append(check("ok", el("b", {}, "Your instruction: "), `${taskHidden} private value${taskHidden === 1 ? "" : "s"} hidden there too.`));
   const sugg = visibleSuggestions();
@@ -272,7 +292,13 @@ function renderAsk() {
   const n = S.names.state;
   const hasText = !!S.text.trim(), hasTask = !!S.task.trim();
   const waiting = n === "running" || n === "waiting";
-  btn.disabled = S.asking || !hasText || !hasTask || waiting || !navigator.onLine || S.splitError;
+  const confirm = hasText && !waiting ? needsConfirm() : null;
+  $("confirmwrap").hidden = !confirm;
+  $("confirm").checked = S.confirmed;
+  $("confirmtext").textContent = confirm === "foreign"
+    ? "Cloak could not check the non-English text. I have hidden every private word in it myself."
+    : "The on-device check failed. I have checked the preview myself and hidden every private word.";
+  btn.disabled = S.asking || !hasText || !hasTask || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
   const visible = visibleSuggestions().length;
   const unchecked = n === "skipped" || n === "error";
   const action = S.taskMode === "custom" ? "Ask cloud Gemini" : `${S.verb} with cloud Gemini`;
@@ -282,7 +308,7 @@ function renderAsk() {
   note.className = "fine center";
   if (!hasText) note.textContent = "";
   else if (!navigator.onLine) note.textContent = "You're offline. Connect to ask the cloud.";
-  else if (n === "skipped" || n === "error") { note.textContent = "Names were not checked by on-device AI. Review the preview first."; note.className = "fine center warn"; }
+  else if (n === "skipped" || n === "error" || confirm === "foreign") { note.textContent = "Cloak could not check everything. Review the preview before sending."; note.className = "fine center warn"; }
   else note.textContent = `Only step 2 and the instruction are sent — ${S.map.size} value${S.map.size === 1 ? "" : "s"} replaced. The answer is restored here.`;
 }
 
@@ -325,6 +351,7 @@ function onInputChange() {
   S.text = $("text").value;
   if (S.taskMode === "custom") S.task = $("task").value;
   S.seq++;
+  S.confirmed = false;
   S.doc = S.text + SEP + (S.taskMode === "custom" ? S.task : ""); // text first, so placeholders number in reading order
   S.custom = customSpans(S.doc, S.groups);
   S.rule = ruleSpans(S.doc);
@@ -493,6 +520,15 @@ function renderRules() {
   });
   if (!S.groups.length) list.append(el("p", { class: "fine" }, "No rules yet. Example: replace “Acme Corp, Acme” with “Client A”."));
 }
+function openRulesWith() {
+  $("rules").hidden = false;
+  $("rulesbtn").setAttribute("aria-expanded", "true");
+  const word = visibleForeign()[0] || "";
+  S.groups.push({ replace: "", words: word ? [word] : [], restore: true });
+  renderRules();
+  saveRules();
+  $("rulelist").querySelectorAll(".r-replace")[S.groups.length - 1]?.focus();
+}
 $("rulesbtn").addEventListener("click", () => {
   const open = $("rules").hidden;
   $("rules").hidden = !open;
@@ -524,6 +560,7 @@ function choose(btn) {
 }
 $("presets").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) choose(b); });
 $("ask").addEventListener("click", ask);
+$("confirm").addEventListener("change", (e) => { S.confirmed = e.target.checked; renderAsk(); });
 document.addEventListener("selectionchange", () => {
   const sel = document.getSelection();
   const inPreview = sel && !sel.isCollapsed && ($("preview").contains(sel.anchorNode) || $("taskpreview").contains(sel.anchorNode));

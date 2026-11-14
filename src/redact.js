@@ -217,3 +217,11 @@ export function score(expected, found) {
   const extra = found.filter((f) => !expected.some((e) => f.text.includes(e) || e.includes(f.text)));
   return { caught, missed, extra };
 }
+
+// Cloak's on-device name check is English-only. Any run of letters from a non-Latin script that is still
+// VISIBLE (not covered by a placeholder or a user rule) cannot have been checked for names.
+// Greek is allowed so units like "5 μg" do not trigger it.
+const FOREIGN_RUN = /(?:(?![\p{Script=Latin}\p{Script=Greek}])\p{L})+/gu;
+export function unsupportedRuns(visibleText) {
+  return [...new Set(String(visibleText).match(FOREIGN_RUN) || [])];
+}

@@ -133,3 +133,7 @@ footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 10px 0 4p
 .rule .r-restore { display: flex; align-items: center; gap: 6px; grid-template-columns: none; }
 .rule .r-err { margin: 0; }
 .ph.custom { background: transparent; color: var(--ink); border: 1.5px solid var(--navy); font-family: inherit; font-size: 12px; }
+.confirm { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 0 0 10px; padding: 8px 10px;
+  border: 1px solid var(--red); border-radius: 8px; background: var(--card); }
+.confirm input { margin-top: 3px; }
+.checks li button.ghost { margin-left: 6px; padding: 1px 8px; font-size: 12px; }
