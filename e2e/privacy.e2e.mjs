@@ -74,11 +74,19 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`chrome-extension://${id}/panel.html`);
   const wait = (fn, arg, timeout = 60000) => page.waitForFunction(fn, { timeout, polling: 250 }, arg);
+  // Check what is ON SCREEN, not just the hidden flag (a CSS display rule once kept "hidden" menus visible).
+  const visible = (id) => page.evaluate((i) => document.getElementById(i).checkVisibility(), id);
+  const hiddenButShown = () => page.evaluate(() => [...document.querySelectorAll("[hidden]")].filter((e) => e.checkVisibility()).map((e) => e.id || e.className));
+  const checkHiddenInvariant = async (where) => {
+    const bad = await hiddenButShown();
+    bad.length ? fail(`${where}: marked hidden but still on screen: ${bad.join(", ")}`) : pass(`${where}: everything marked hidden is off screen`);
+  };
 
   await wait(() => !/Checking/.test(document.getElementById("device").textContent) &&
     (document.getElementById("gate").hidden || !/Checking/.test(document.getElementById("gtitle").textContent)));
   const pill = await page.$eval("#device", (e) => e.textContent.trim());
   pass(`device pill: "${pill}"`);
+  await checkHiddenInvariant("after load");
   const appState = () => page.evaluate(() => ({ appHidden: document.getElementById("app").hidden, inert: document.getElementById("app").inert,
     gateHidden: document.getElementById("gate").hidden, title: document.getElementById("gtitle").textContent,
     btn: document.getElementById("gbtn").hidden ? null : document.getElementById("gbtn").textContent }));
@@ -152,7 +160,7 @@ try {
   const MIXED = SAMPLES[3].text + " Re: Project Falcon. The Falcon budget is tight. Please cc 王小明.";
   const setText = (t) => page.evaluate((v) => { const ta = document.getElementById("text"); ta.value = v; ta.dispatchEvent(new Event("input")); }, t);
   const askState = () => page.evaluate(() => ({ disabled: document.getElementById("ask").disabled,
-    confirm: !document.getElementById("confirmwrap").hidden, checks: document.getElementById("checks").textContent }));
+    confirm: document.getElementById("confirmwrap").checkVisibility(), checks: document.getElementById("checks").textContent }));
   const settle = () => wait(() => !/Waiting|checking/.test(document.getElementById("ask").textContent + document.getElementById("checks").textContent), null, 30000);
   await setText(MIXED); await settle();
   let st = await askState();
@@ -196,10 +204,10 @@ try {
   }, word);
   // Selecting shows a small "Hide…" button and keeps the selection (so Cmd+C still copies); the button opens the menu.
   const menuOpen = async () => {
-    const chip = await wait(() => !document.getElementById("hidechip").hidden, null, 5000).then(() => true, () => false);
+    const chip = await wait(() => document.getElementById("hidechip").checkVisibility(), null, 5000).then(() => true, () => false);
     if (!chip) return false;
     await page.evaluate(() => document.getElementById("hidechip").click());
-    return wait(() => !document.getElementById("hidemenu").hidden, null, 5000).then(() => true, () => false);
+    return wait(() => document.getElementById("hidemenu").checkVisibility(), null, 5000).then(() => true, () => false);
   };
   await setText(SAMPLES[0].text); await settle();
   const copyBusy = await page.evaluate(async () => {
@@ -218,10 +226,11 @@ try {
   await page.evaluate(() => document.getElementById("hidechip").click());
   await wait(() => !document.getElementById("hidemenu").hidden, null, 5000).then(() => pass("'Hide…' opens the menu"), () => fail("'Hide…' did not open the menu"));
   await page.evaluate(() => document.getElementById("menuclose").click());
-  (await page.evaluate(() => document.getElementById("hidemenu").hidden)) ? pass("× closes the menu") : fail("× did not close the menu");
+  !(await visible("hidemenu")) ? pass("× closes the menu (off screen)") : fail("× did not close the menu on screen");
+  await checkHiddenInvariant("after closing the menu");
   await selectInPreview("March 3"); await menuOpen();
   await page.keyboard.press("Escape");
-  (await page.evaluate(() => document.getElementById("hidemenu").hidden)) ? pass("Esc closes the menu") : fail("Esc did not close the menu");
+  !(await visible("hidemenu")) ? pass("Esc closes the menu (off screen)") : fail("Esc did not close the menu on screen");
   await selectInPreview("March 3"); await menuOpen();
   await page.evaluate(() => document.querySelector("#menuchoices button[data-auto]").click());
   await settle();
@@ -318,6 +327,7 @@ try {
       await pv.close();
     }
   }
+  await checkHiddenInvariant("at the end");
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`);
   if (shot) { await page.screenshot({ path: shot, fullPage: true }); pass(`screenshot ${shot}`); }
 } finally {

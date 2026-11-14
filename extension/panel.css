@@ -23,6 +23,8 @@
   }
 }
 * { box-sizing: border-box; }
+/* `hidden` must always win: a class with display:grid/flex otherwise keeps the element on screen. */
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
   background: var(--bg); color: var(--ink);
