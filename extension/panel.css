@@ -254,5 +254,33 @@ body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 #revisenote { margin: 0; }
 #result { scroll-margin-top: 64px; } /* keep the sticky header from covering the answer when it scrolls into view */
 .revise .taskrow #revisebtn { margin-left: auto; }
-/* long answers: each column scrolls on its own, so both sides can be lined up */
-.answers .answer { max-height: 62vh; overflow-y: auto; padding-right: 6px; overscroll-behavior: contain; }
+
+/* ---------- step 4: IDE-style side-by-side diff (one scroll, line numbers in the middle) ---------- */
+.dtable { max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.drow { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px minmax(0, 1fr); }
+.drow > .dt { padding: 3px 14px; white-space: pre-wrap; word-wrap: break-word;
+  font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+.drow > .dn { padding: 5px 6px 0; font: 11.5px/1.7 var(--mono); color: var(--muted); background: var(--bg); user-select: none; }
+.drow > .dn.l { text-align: right; border-left: 1px solid var(--line); }
+.drow > .dn.r { text-align: left; border-right: 1px solid var(--line); }
+.drow.dhead { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); }
+.drow.dhead > .dt { font-size: 12.5px; font-weight: 600; color: var(--muted); padding: 7px 14px; }
+.drow.para { border-top: 1px dashed var(--line); }
+.drow.del > .dt.l, .drow.mod > .dt.l { background: color-mix(in srgb, var(--red) 8%, transparent); }
+.drow.ins > .dt.r, .drow.mod > .dt.r { background: color-mix(in srgb, var(--green) 9%, transparent); }
+.drow.del > .dt.r, .drow.ins > .dt.l { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--line) 70%, transparent) 6px 7px); }
+.drow.del > .dn.l, .drow.mod > .dn.l { color: var(--red); }
+.drow.ins > .dn.r, .drow.mod > .dn.r { color: var(--green); }
+.drow.focus { outline: 2px solid var(--focus); outline-offset: -2px; }
+.nochanges .drow > .dt { background: transparent !important; }
+.nochanges .add, .nochanges .del { background: transparent; text-decoration: none; }
+.nav { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.nav .iconbtn { width: 26px; height: 26px; font-size: 14px; }
+@media (max-width: 880px) {
+  .drow { grid-template-columns: 30px minmax(0, 1fr); }
+  .drow > .dn.r, .drow.dhead > .dn { display: none; }
+  .drow > .dt.l { grid-column: 2; grid-row: 1; }
+  .drow > .dn.l { grid-column: 1; grid-row: 1 / span 2; border-left: 0; }
+  .drow > .dt.r { grid-column: 2; grid-row: 2; border-top: 1px dashed var(--line); }
+}
+.dtable { position: relative; } /* row.offsetTop is measured from the table, for change navigation */

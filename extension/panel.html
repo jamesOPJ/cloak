@@ -79,12 +79,14 @@
   <section id="result" class="step" hidden>
     <div class="label spread"><span><b>4</b> <span id="anslabel">Answer</span></span>
       <span class="ansbtns">
-        <label class="fine"><input type="checkbox" id="syncscroll"> Scroll together</label>
         <label class="fine"><input type="checkbox" id="showchanges" checked> Highlight changes</label>
         <button id="copy" class="ghost small">Copy answer</button>
       </span></div>
     <div class="vbar">
       <span id="versions" class="chips versions" aria-label="Versions"></span>
+      <span class="nav" id="navwrap"><span id="navcount" class="fine"></span>
+        <button id="prevchg" class="iconbtn" title="Previous change" aria-label="Previous change">↑</button>
+        <button id="nextchg" class="iconbtn" title="Next change" aria-label="Next change">↓</button></span>
       <label class="fine cmp" id="cmpwrap" hidden>Compare with
         <select id="cmpwith"><option value="prev">the previous version</option><option value="orig">your original</option></select></label>
     </div>
@@ -94,9 +96,11 @@
       <details id="droplist"><summary>Show which ones (only you can see this)</summary><ul id="dropitems"></ul></details>
     </div>
     <p id="diffnote" class="fine" hidden></p>
-    <div class="cols answers">
-      <div class="card"><div class="label sub" id="ansleft">Your original</div><div id="ansorig" class="answer"></div></div>
-      <div class="card"><div class="label sub" id="ansright">Answer · restored on this computer</div><div id="answer" class="answer"></div></div>
+    <!-- One scroll for both sides (like an IDE diff): sentence rows, line numbers in the middle, gaps padded. -->
+    <div id="anstable" class="dtable answers" role="table" aria-label="Your text and the answer, side by side">
+      <div class="drow dhead" role="row"><span class="dt l" id="ansleft">Your original</span><span class="dn l"></span>
+        <span class="dn r"></span><span class="dt r" id="ansright">Answer · restored on this computer</span></div>
+      <div id="anrows"></div>
     </div>
     <div class="ansfoot">
       <p id="resultmeta" class="fine"></p>

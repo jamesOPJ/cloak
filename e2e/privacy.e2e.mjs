@@ -83,6 +83,8 @@ try {
   await page.goto(`chrome-extension://${id}/panel.html`);
   const wait = (fn, arg, timeout = 60000) => page.waitForFunction(fn, { timeout, polling: 250 }, arg);
   const PV = () => page.evaluate(() => [...document.querySelectorAll("#rows .pv")].map((e) => e.textContent).join(""));
+  // step 4 diff table: left / right column text (sentence rows joined)
+  const ANS = (side) => page.evaluate((c) => [...document.querySelectorAll(`#anrows .dt.${c}`)].map((e) => e.textContent).join(""), side);
   // Check what is ON SCREEN, not just the hidden flag (a CSS display rule once kept "hidden" menus visible).
   const visible = (id) => page.evaluate((i) => document.getElementById(i).checkVisibility(), id);
   const hiddenButShown = () => page.evaluate(() => [...document.querySelectorAll("[hidden]")].filter((e) => e.checkVisibility()).map((e) => e.id || e.className));
@@ -372,7 +374,7 @@ try {
   const note = await page.$eval("#asknote", (e) => e.textContent);
   if (/failed/.test(note)) fail(`cloud: ${note}`);
   else {
-    const answer = await page.$eval("#answer", (e) => e.textContent);
+    const answer = await ANS("r");
     const raw = await page.$eval("#raw", (e) => e.textContent);
     const meta = await page.$eval("#resultmeta", (e) => e.textContent);
     pass(`cloud answered: ${meta}`);
@@ -399,9 +401,9 @@ try {
       Object.defineProperty(navigator.clipboard, "writeText", { value: async (t) => { got = t; }, configurable: true });
       document.getElementById("copy2").click();
       await new Promise((r) => setTimeout(r, 200));
-      return { got, shown: document.getElementById("answer").textContent };
+      return { got, shown: [...document.querySelectorAll("#anrows .dt.r")].map((e) => e.textContent).join("") };
     });
-    c2.got && c2.got === c2.shown ? pass("bottom 'Copy answer' copies the answer shown") : fail("bottom copy mismatch");
+    c2.got && c2.got.replace(/\n/g, "") === c2.shown ? pass("bottom 'Copy answer' copies the answer shown") : fail("bottom copy mismatch");
     await page.evaluate(() => { const r = document.getElementById("revise"); r.value = "Make it shorter and address it to Grace Liu instead."; r.dispatchEvent(new Event("input")); });
     await wait(() => !document.getElementById("revisebtn").disabled, null, 30000);
     const rp = await page.$eval("#revisepreview", (e) => e.textContent);
@@ -420,37 +422,40 @@ try {
     (await page.$eval("#ansleft", (e) => e.textContent)) === "Your original" ? pass("compare can switch to your original") : fail("compare switch");
     await page.evaluate(() => document.querySelector("#versions button").click());
     /version 1 of 2/.test(await page.$eval("#anslabel", (e) => e.textContent)) ? pass("version 1 can be shown again") : fail("version switch");
-    const sc = await page.evaluate(async () => {
-      const L = document.getElementById("ansorig"), R = document.getElementById("answer");
-      L.textContent = "line\n".repeat(400); R.textContent = "line\n".repeat(400);
-      const own = getComputedStyle(L).overflowY === "auto" && getComputedStyle(R).overflowY === "auto" && L.scrollHeight > L.clientHeight;
-      L.scrollTop = 300; L.dispatchEvent(new Event("scroll"));
-      await new Promise((r) => setTimeout(r, 100));
-      const apart = R.scrollTop === 0;
-      document.getElementById("syncscroll").click();
-      L.scrollTop = 900; L.dispatchEvent(new Event("scroll"));
-      await new Promise((r) => setTimeout(r, 100));
-      const together = Math.abs(R.scrollTop - L.scrollTop) < 5;
-      document.getElementById("syncscroll").click();
-      document.querySelector("#versions button").click(); // redraw version 1 (the filler text was only for this check)
-      return { own, apart, together };
+    // IDE-style diff: one scroller for both sides, every row's two halves start level, and ↓ jumps to changes.
+    const dt = await page.evaluate(async () => {
+      const table = document.getElementById("anstable"), rows = [...document.querySelectorAll("#anrows .drow")];
+      // wide: both halves start level; narrow: the answer sits right under its original in the same row
+      const level = rows.every((r) => {
+        const L = r.querySelector(".dt.l").getBoundingClientRect(), R = r.querySelector(".dt.r").getBoundingClientRect();
+        return innerWidth > 880 ? Math.abs(L.top - R.top) < 1 : R.top >= L.bottom - 1 && R.top - L.bottom < 4;
+      });
+      const oneScroll = getComputedStyle(table).overflowY === "auto" && !rows.some((r) => getComputedStyle(r.querySelector(".dt.l")).overflowY === "auto");
+      const gutter = rows.filter((r) => r.querySelector(".dn.l").textContent || r.querySelector(".dn.r").textContent).length;
+      const kinds = [...new Set(rows.map((r) => r.className.replace("drow ", "")))];
+      document.getElementById("nextchg").click();
+      const focused = document.querySelectorAll("#anrows .drow.focus").length === 1;
+      return { level, oneScroll, gutter, rows: rows.length, kinds, focused, nav: document.getElementById("navcount").textContent };
     });
-    (sc.own && sc.apart && sc.together) ? pass("answer columns scroll on their own; 'Scroll together' keeps them in step") : fail(`scrolling: ${JSON.stringify(sc)}`);
+    (dt.level && dt.oneScroll && dt.gutter === dt.rows && dt.focused)
+      ? pass(`answer diff: ${dt.rows} rows on one scroll, line numbers in the middle, kinds ${dt.kinds.join("/")}, "${dt.nav}"`)
+      : fail(`answer diff table: ${JSON.stringify(dt)}`);
   }
 
   // Step 4 shows your original next to the answer.
-  const ansOrig = await page.$eval("#ansorig", (e) => e.textContent);
-  ansOrig === MIXED ? pass("step 4 left column is your original text") : fail("step 4 left column is not the original");
+  const ansOrig = await ANS("l");
+  ansOrig === MIXED.replace(/\n/g, "") ? pass("step 4 left column is your original text") : fail("step 4 left column is not the original");
   // A small grammar fix must show what changed: removed words red on the left, new words green on the right.
   await setText("Please call me tomorow about the the contract , thank you.");
   await settle();
   await setTask("Fix the grammar and spelling. Keep the meaning.");
   await wait(() => !document.getElementById("ask").disabled, null, 30000);
   await page.evaluate(() => document.getElementById("ask").click());
-  await wait(() => !document.getElementById("result").hidden && /tomorrow/.test(document.getElementById("answer").textContent), null, 90000)
+  await wait(() => !document.getElementById("result").hidden && /tomorrow/.test(document.getElementById("anrows").textContent), null, 90000)
     .catch(() => {});
-  const diff = await page.evaluate(() => ({ add: document.querySelectorAll("#answer .add").length, del: document.querySelectorAll("#ansorig .del").length,
-    note: document.getElementById("diffnote").textContent, answer: document.getElementById("answer").textContent }));
+  const diff = await page.evaluate(() => ({ add: document.querySelectorAll("#anrows .dt.r .add").length, del: document.querySelectorAll("#anrows .dt.l .del").length,
+    note: document.getElementById("diffnote").textContent,
+    answer: [...document.querySelectorAll("#anrows .dt.r")].map((e) => e.textContent).join("") }));
   (diff.add > 0 && diff.del > 0 && /Kept about \d+%/.test(diff.note))
     ? pass(`grammar fix highlighted: ${diff.del} removed (red), ${diff.add} added (green): "${diff.answer.slice(0, 70)}"`)
     : fail(`no change highlights: ${JSON.stringify(diff)}`);

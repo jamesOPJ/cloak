@@ -414,3 +414,39 @@ export function describeDropped(dropped) {
   return Object.entries(counts).sort((a, b) => b[1] - a[1])
     .map(([t, n]) => `${n} ${(KIND_NAME[t] || KIND_NAME.HIDDEN)[n === 1 ? 0 : 1]}`).join(", ");
 }
+
+// ---------- side-by-side diff like an IDE: sentence rows paired, gaps padded, one scroll ----------
+const normRow = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// Returns rows { kind: "same" | "mod" | "del" | "ins", a, b, aNo, bNo, words? } where a/b are sentence rows
+// (null on the padded side). Unchanged sentences line up; changed ones are paired in order; extra ones
+// get an empty row on the other side, so everything below stays aligned.
+export function alignRows(aText, bText, maxRows = 2000) {
+  const split = (t) => rowRanges(t).map((r) => t.slice(r.start, r.end));
+  const A = split(aText), B = split(bText);
+  const n = A.length, m = B.length;
+  if (n > maxRows || m > maxRows) return null;
+  const na = A.map(normRow), nb = B.map(normRow);
+  const W = m + 1, dp = new Uint32Array((n + 1) * W);
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      dp[i * W + j] = na[i] === nb[j] ? dp[(i + 1) * W + j + 1] + 1 : Math.max(dp[(i + 1) * W + j], dp[i * W + j + 1]);
+  const out = [];
+  let i = 0, j = 0, delQ = [], insQ = [];
+  const flush = () => {
+    const k = Math.min(delQ.length, insQ.length);
+    for (let x = 0; x < k; x++) {
+      const d = wordDiff(A[delQ[x]], B[insQ[x]]);
+      out.push({ kind: "mod", a: A[delQ[x]], b: B[insQ[x]], aNo: delQ[x] + 1, bNo: insQ[x] + 1, words: d });
+    }
+    for (let x = k; x < delQ.length; x++) out.push({ kind: "del", a: A[delQ[x]], b: null, aNo: delQ[x] + 1, bNo: null });
+    for (let x = k; x < insQ.length; x++) out.push({ kind: "ins", a: null, b: B[insQ[x]], aNo: null, bNo: insQ[x] + 1 });
+    delQ = []; insQ = [];
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && na[i] === nb[j]) { flush(); out.push({ kind: "same", a: A[i], b: B[j], aNo: i + 1, bNo: j + 1 }); i++; j++; }
+    else if (j >= m || (i < n && dp[(i + 1) * W + j] >= dp[i * W + j + 1])) delQ.push(i++);
+    else insQ.push(j++);
+  }
+  flush();
+  return out;
+}

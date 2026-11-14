@@ -2,7 +2,7 @@ import * as AI from "./ai.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
-  alignedRows, nameParts, isGeneric, wordDiff, describeDropped,
+  alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -558,9 +558,7 @@ function showVersion(k) {
   const vsPrev = k > 0 && $("cmpwith").value === "prev";
   const base = vsPrev ? unmask(c.versions[k - 1].raw, c.versions[k - 1].map, c.versions[k - 1].noRestore) : c.original;
   const d = wordDiff(base, restored);
-  const paint = (box, tokens, cls) => box.replaceChildren(...tokens.map((x) => (x.changed ? el("span", { class: cls }, x.t) : x.t)));
-  paint($("ansorig"), d ? d.a : [{ t: base, changed: false }], "del");
-  paint($("answer"), d ? d.b : [{ t: restored, changed: false }], "add");
+  renderDiffRows(base, restored);
   const mostlyNew = !d || d.kept < 0.3;
   $("diffnote").hidden = false;
   $("diffnote").textContent = !d ? "Too long to highlight the changes."
@@ -595,6 +593,41 @@ function showVersion(k) {
   };
   $("copy").onclick = () => copy($("copy"));
   $("copy2").onclick = () => copy($("copy2"));
+}
+
+// IDE-style rows: unchanged sentences line up, changed ones sit side by side with word highlights,
+// added/removed ones get an empty (hatched) row on the other side. One table = one scroll for both sides.
+let changeRows = [], changeAt = -1;
+function renderDiffRows(base, restored) {
+  const box = $("anrows");
+  const rows = alignRows(base, restored);
+  const tokens = (list, cls) => list.map((x) => (x.changed ? el("span", { class: cls }, x.t) : x.t));
+  if (!rows) {
+    box.replaceChildren(el("div", { class: "drow mod" }, el("div", { class: "dt l" }, base), el("span", { class: "dn l" }),
+      el("span", { class: "dn r" }), el("div", { class: "dt r" }, restored)));
+  } else {
+    box.replaceChildren(...rows.map((r) => el("div", { class: `drow ${r.kind}` },
+      el("div", { class: "dt l" }, ...(r.kind === "mod" && r.words ? tokens(r.words.a, "del") : [r.a ?? ""])),
+      el("span", { class: "dn l" }, r.aNo == null ? "" : String(r.aNo)),
+      el("span", { class: "dn r" }, r.bNo == null ? "" : String(r.bNo)),
+      el("div", { class: "dt r" }, ...(r.kind === "mod" && r.words ? tokens(r.words.b, "add") : [r.b ?? ""])))));
+  }
+  // a "change" = the first row of each run of changed rows
+  const all = [...box.children];
+  changeRows = all.filter((row, i) => !row.classList.contains("same") && (i === 0 || all[i - 1].classList.contains("same")));
+  changeAt = -1;
+  $("navcount").textContent = changeRows.length ? `${changeRows.length} change${changeRows.length === 1 ? "" : "s"}` : "no changes";
+  $("prevchg").disabled = $("nextchg").disabled = !changeRows.length;
+  $("anstable").scrollTop = 0;
+}
+function goToChange(step) {
+  if (!changeRows.length) return;
+  changeAt = (changeAt + step + changeRows.length) % changeRows.length;
+  const row = changeRows[changeAt], table = $("anstable");
+  for (const r of changeRows) r.classList.remove("focus");
+  row.classList.add("focus");
+  table.scrollTop = row.offsetTop - table.querySelector(".dhead").offsetHeight - 8;
+  $("navcount").textContent = `change ${changeAt + 1} of ${changeRows.length}`;
 }
 
 function renderRevise() {
@@ -720,19 +753,8 @@ $("revisebtn").addEventListener("click", async () => {
   revise(S.maskedRevise);
 });
 $("cmpwith").addEventListener("change", () => S.conv && showVersion(S.conv.cur));
-// Each answer column scrolls on its own; "Scroll together" keeps them moving in step (by position ratio).
-let syncing = false;
-for (const [a, b] of [["ansorig", "answer"], ["answer", "ansorig"]]) {
-  $(a).addEventListener("scroll", () => {
-    if (!$("syncscroll").checked || syncing) return;
-    const from = $(a), to = $(b);
-    const r = from.scrollTop / Math.max(1, from.scrollHeight - from.clientHeight);
-    syncing = true;
-    to.scrollTop = r * (to.scrollHeight - to.clientHeight);
-    requestAnimationFrame(() => { syncing = false; });
-    setTimeout(() => { syncing = false; }, 50);
-  });
-}
+$("nextchg").addEventListener("click", () => goToChange(1));
+$("prevchg").addEventListener("click", () => goToChange(-1));
 $("task").addEventListener("input", () => onInputChange());
 // ---------- your saved instructions (no built-in presets; saved only in chrome.storage.local) ----------
 function renderSaved() {

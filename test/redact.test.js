@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
-  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric, wordDiff, describeDropped,
+  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -275,4 +275,21 @@ test("describeDropped groups what the answer left out by kind", () => {
   assert.equal(describeDropped(["[ID_3]", "[DOB_1]", "[ID_1]", "[SECRET_2]", "Client A"]),
     "2 ID numbers, 1 date of birth, 1 password or code, 1 word from your rules");
   assert.equal(describeDropped([]), "");
+});
+
+test("alignRows: same sentences line up, changed ones pair, extra ones get an empty row on the other side", () => {
+  const a = "Dear Ann,\nThe meeting is on Monday. Please bring the report. Thanks.";
+  const b = "Dear Ann,\nThe meeting moved to Tuesday. Please bring the report. Coffee will be served. Thanks.";
+  const rows = alignRows(a, b);
+  assert.deepEqual(rows.map((r) => r.kind), ["same", "mod", "same", "ins", "same"]);
+  assert.equal(rows[1].a, "The meeting is on Monday. ");
+  assert.equal(rows[1].b, "The meeting moved to Tuesday. ");
+  assert.equal(rows[3].a, null);
+  assert.deepEqual(rows.map((r) => r.aNo), [1, 2, 3, null, 4]);
+  assert.deepEqual(rows.map((r) => r.bNo), [1, 2, 3, 4, 5]);
+  // both sides rebuild their texts (newlines aside)
+  assert.equal(rows.map((r) => r.a || "").join(""), a.replace(/\n/g, ""));
+  assert.equal(rows.map((r) => r.b || "").join(""), b.replace(/\n/g, ""));
+  const gone = alignRows("One. Two. Three.", "One. Three.");
+  assert.deepEqual(gone.map((r) => r.kind), ["same", "del", "same"]);
 });
