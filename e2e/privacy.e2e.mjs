@@ -121,6 +121,15 @@ try {
     if (s.name === "Clinic admin" && useFake) (/misread a name as "Marvin Liu"/.test(checks) ? pass("misread name reported and fixed") : fail("no 'Fixed' notice for Marvin Liu"));
   }
 
+  // A custom instruction can contain private data too; it must be protected like the text.
+  const INSTRUCTION = "Write it as a reply to Kevin Liu and mention invoice INV-20931 and 650-555-0111.";
+  const INSTRUCTION_SECRETS = ["Kevin Liu", "INV-20931", "650-555-0111"];
+  await page.evaluate((t) => {
+    const custom = document.querySelector('[data-task="custom"]');
+    if (custom) custom.click();
+    const inp = document.getElementById("task"); inp.value = t; inp.dispatchEvent(new Event("input"));
+  }, INSTRUCTION);
+  await wait(() => !document.getElementById("ask").disabled, null, 30000);
   // Ask the real cloud model with the last sample.
   const before = bodies.length;
   await page.evaluate(() => document.getElementById("ask").click());
@@ -141,7 +150,7 @@ try {
   if (!sent.length) fail("no cloud request was captured");
 
   // The privacy assertion: nothing sensitive in ANY request body the panel ever sent.
-  const all = SAMPLES.flatMap((s) => s.expected);
+  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS];
   const leaked = useFake ? all.filter((v) => bodies.some((b) => b.body.includes(v))) : [];
   if (useFake) (leaked.length ? fail(`LEAKED in network requests: ${leaked.join(" ; ")}`) : pass(`0 of ${all.length} sensitive values in ${bodies.length} network request bodies`));
   if (useFake) {

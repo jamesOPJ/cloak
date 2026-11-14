@@ -14,8 +14,13 @@ const BY_LABEL = { rule: "a fixed rule", model: "on-device AI", repair: "on-devi
 const PREVIEW = { consent: "downloadable", downloading: "downloading", locked: "unavailable" }[
   new URLSearchParams(location.search).get("preview")] || null;
 
+// The custom instruction is protected together with the text so both share one set of placeholders.
+// SEP joins them into one document for masking; spans can never contain it.
+const SEP = "\n\n\u2042\u2042\u2042\n\n";
+const nameCache = new Map(); // part of the document -> on-device result, so editing one part never re-exposes the other
+
 const S = {
-  text: "",
+  text: "", task: "", taskMode: "preset", verb: "Rewrite politely", doc: SEP, maskedTask: "",
   rule: [], model: [], repair: [], user: [],
   revealed: new Set(),
   device: "checking", warm: false, progress: null,
@@ -40,9 +45,12 @@ function el(tag, props = {}, ...kids) {
 // ---------- state -> masked text ----------
 function allSpans() { return [...S.rule, ...S.model, ...S.repair, ...S.user]; }
 function recompute() {
-  const spans = allSpans().filter((s) => !S.revealed.has(s.text));
-  const { masked, map } = mask(S.text, spans);
-  S.masked = masked;
+  const spans = allSpans().filter((s) => !S.revealed.has(s.text) && !s.text.includes("\u2042"));
+  const { masked, map } = mask(S.doc, spans);
+  const i = masked.indexOf(SEP);
+  S.splitError = i < 0; // cannot happen unless a span crossed the separator; then nothing may be sent
+  S.masked = i < 0 ? "" : masked.slice(0, i);
+  S.maskedTask = i < 0 ? "" : masked.slice(i + SEP.length);
   S.map = map;
   S.byText = new Map();
   for (const s of allSpans()) if (!S.byText.has(s.text) || s.by === "you") S.byText.set(s.text, s.by);
@@ -52,15 +60,26 @@ function recompute() {
 // ---------- rendering ----------
 function renderPreview() {
   const box = $("preview");
-  box.replaceChildren();
   if (!S.text.trim()) {
+    box.replaceChildren();
     box.classList.add("empty");
     box.textContent = "Paste text above to see the private version.";
-    return;
+  } else {
+    box.classList.remove("empty");
+    renderMasked(box, S.masked);
   }
-  box.classList.remove("empty");
-  const revealed = [...S.revealed].filter((t) => occursIn(S.masked, t));
-  const sugg = suggestions(S.masked).filter((t) => !S.revealed.has(t));
+  renderMasked($("taskpreview"), S.taskMode === "custom" ? S.maskedTask : "");
+}
+
+function visibleSuggestions() {
+  return [...new Set([...suggestions(S.masked), ...(S.taskMode === "custom" ? suggestions(S.maskedTask) : [])])]
+    .filter((t) => !S.revealed.has(t));
+}
+
+function renderMasked(box, maskedPart) {
+  box.replaceChildren();
+  const revealed = [...S.revealed].filter((t) => occursIn(maskedPart, t));
+  const sugg = suggestions(maskedPart).filter((t) => !S.revealed.has(t));
   const marks = [...revealed.map((t) => ["rev", t]), ...sugg.map((t) => ["sug", t])].sort((a, b) => b[1].length - a[1].length);
   const markRe = marks.length
     ? new RegExp(marks.map(([, t]) => `(?<![A-Za-z0-9])${escapeRe(t)}(?![A-Za-z0-9])`).join("|"), "g")
@@ -87,8 +106,8 @@ function renderPreview() {
   };
 
   let last = 0;
-  for (const m of S.masked.matchAll(PH)) {
-    box.append(...plain(S.masked.slice(last, m.index)));
+  for (const m of maskedPart.matchAll(PH)) {
+    box.append(...plain(maskedPart.slice(last, m.index)));
     const original = S.map.get(m[0]);
     const by = S.byText.get(original) || "rule";
     box.append(el("button", {
@@ -98,7 +117,7 @@ function renderPreview() {
     }, m[0]));
     last = m.index + m[0].length;
   }
-  box.append(...plain(S.masked.slice(last)));
+  box.append(...plain(maskedPart.slice(last)));
 }
 
 function check(cls, ...kids) { return el("li", { class: cls }, el("span", {}, ...kids)); }
@@ -108,6 +127,7 @@ function renderChecks() {
   ul.replaceChildren();
   if (!S.text.trim()) return;
   const ruleN = new Set(S.rule.filter((s) => !S.revealed.has(s.text)).map((s) => s.text)).size;
+  const taskHidden = S.taskMode === "custom" ? (S.maskedTask.match(PH) || []).length : 0;
   ul.append(check("ok", el("b", {}, "Rules: "), `${ruleN} email, phone, money, account or ID value${ruleN === 1 ? "" : "s"} hidden instantly.`));
 
   const n = S.names;
@@ -122,7 +142,8 @@ function renderChecks() {
     ul.append(check("bad", el("b", {}, "On-device AI: "), `failed (${n.error}). Names were NOT checked — review the preview before sending.`));
   }
 
-  const sugg = suggestions(S.masked).filter((t) => !S.revealed.has(t));
+  if (taskHidden) ul.append(check("ok", el("b", {}, "Your instruction: "), `${taskHidden} private value${taskHidden === 1 ? "" : "s"} hidden there too.`));
+  const sugg = visibleSuggestions();
   if (n.state !== "running" && n.state !== "waiting") {
     if (sugg.length) ul.append(check("warn", el("b", {}, "Review: "), `${sugg.length} possible name${sugg.length === 1 ? " is" : "s are"} still visible (highlighted). Click to hide.`));
     else ul.append(check("ok", el("b", {}, "Review: "), "nothing visible looks like a name."));
@@ -223,18 +244,20 @@ function renderGate() {
 function renderAsk() {
   const btn = $("ask"), note = $("asknote");
   const n = S.names.state;
-  const hasText = !!S.text.trim(), hasTask = !!$("task").value.trim();
+  const hasText = !!S.text.trim(), hasTask = !!S.task.trim();
   const waiting = n === "running" || n === "waiting";
-  btn.disabled = S.asking || !hasText || !hasTask || waiting || !navigator.onLine;
-  const visible = suggestions(S.masked).filter((t) => !S.revealed.has(t)).length;
+  btn.disabled = S.asking || !hasText || !hasTask || waiting || !navigator.onLine || S.splitError;
+  const visible = visibleSuggestions().length;
   const unchecked = n === "skipped" || n === "error";
+  const action = S.taskMode === "custom" ? "Ask cloud Gemini" : `${S.verb} with cloud Gemini`;
   btn.textContent = S.asking ? "Asking cloud Gemini…" : waiting ? "Waiting for the name check…"
-    : unchecked && visible ? `Ask cloud Gemini anyway (${visible} possible name${visible === 1 ? "" : "s"} visible)` : "Ask cloud Gemini";
+    : !hasTask ? "Type an instruction above"
+    : unchecked && visible ? `${action} anyway (${visible} possible name${visible === 1 ? "" : "s"} visible)` : action;
   note.className = "fine center";
   if (!hasText) note.textContent = "";
   else if (!navigator.onLine) note.textContent = "You're offline. Connect to ask the cloud.";
   else if (n === "skipped" || n === "error") { note.textContent = "Names were not checked by on-device AI. Review the preview first."; note.className = "fine center warn"; }
-  else note.textContent = `Only the preview above is sent — ${S.map.size} value${S.map.size === 1 ? "" : "s"} replaced. The answer is restored here.`;
+  else note.textContent = `Only step 2 and the instruction are sent — ${S.map.size} value${S.map.size === 1 ? "" : "s"} replaced. The answer is restored here.`;
 }
 
 function render() {
@@ -247,51 +270,87 @@ function render() {
 }
 
 // ---------- on-device name check ----------
-let debounce;
-function onTextChange() {
-  S.text = $("text").value;
-  S.seq++;
-  S.rule = ruleSpans(S.text);
+function docParts() {
+  return [S.text, S.taskMode === "custom" ? S.task : ""].filter((p) => p.trim());
+}
+
+function applyCache() {
   S.model = [];
   S.repair = [];
-  S.user = S.user.filter((s) => occursIn(S.text, s.text));
-  S.revealed = new Set([...S.revealed].filter((t) => occursIn(S.text, t)));
+  let pending = 0, ms = 0;
+  const fixes = [];
+  for (const part of docParts()) {
+    const c = nameCache.get(part);
+    if (!c) { pending++; continue; }
+    S.model.push(...c.ok);
+    S.repair.push(...c.repaired);
+    fixes.push(...c.fixes);
+    ms += c.ms;
+  }
+  return { pending, fixes, ms };
+}
+
+function namesDone(fixes, ms) {
+  return { state: "done", ms, count: new Set([...S.model, ...S.repair].map((s) => s.text)).size, fixes, error: null };
+}
+
+let debounce;
+function onInputChange() {
+  S.text = $("text").value;
+  if (S.taskMode === "custom") S.task = $("task").value;
+  S.seq++;
+  S.doc = S.text + SEP + (S.taskMode === "custom" ? S.task : ""); // text first, so placeholders number in reading order
+  S.rule = ruleSpans(S.doc);
+  S.user = S.user.filter((s) => occursIn(S.doc, s.text));
+  S.revealed = new Set([...S.revealed].filter((t) => occursIn(S.doc, t)));
   $("result").hidden = true;
   clearTimeout(debounce);
+  const { pending, fixes, ms } = applyCache();
   if (!S.text.trim()) S.names = { state: "idle", ms: null, count: 0, fixes: [], error: null };
-  else if (S.device === "available") { S.names = { ...S.names, state: "waiting" }; debounce = setTimeout(runNames, 600); }
-  else S.names = { state: "skipped", ms: null, count: 0, fixes: [], error: null };
+  else if (S.device !== "available") S.names = { state: "skipped", ms: null, count: 0, fixes: [], error: null };
+  else if (pending) { S.names = { ...S.names, state: "waiting" }; debounce = setTimeout(runNames, 600); }
+  else S.names = namesDone(fixes, ms);
   recompute();
 }
 
 async function runNames() {
-  const seq = S.seq, text = S.text;
+  const seq = S.seq;
   S.names = { ...S.names, state: "running" };
   render();
   try {
-    const r = await AI.findNames(text);
-    if (seq !== S.seq) return; // text changed meanwhile; a newer check is queued
-    const g = groundSpans(text, parseNameList(r.raw));
-    const fixes = [];
-    const repaired = [];
-    for (const inv of g.invented) {
-      const add = repairNearMisses(text, [inv]).filter((s) => !g.ok.some((o) => o.text === s.text));
-      for (const a of add) { repaired.push(a); fixes.push({ from: inv.text, to: a.text }); }
+    for (const part of docParts()) {
+      if (nameCache.has(part)) continue;
+      const r = await AI.findNames(part);
+      const g = groundSpans(part, parseNameList(r.raw));
+      const repaired = [], fixes = [];
+      for (const inv of g.invented) {
+        for (const a of repairNearMisses(part, [inv]).filter((x) => !g.ok.some((o) => o.text === x.text))) {
+          repaired.push(a);
+          fixes.push({ from: inv.text, to: a.text });
+        }
+      }
+      nameCache.set(part, { ok: g.ok.map((x) => ({ ...x, by: "model" })), repaired, fixes, ms: r.ms });
+      if (nameCache.size > 30) nameCache.delete(nameCache.keys().next().value);
+      S.warm = true;
+      if (seq !== S.seq) return; // input changed; the newer check reuses this cached result
     }
-    S.model = g.ok.map((s) => ({ ...s, by: "model" }));
-    S.repair = repaired;
-    S.names = { state: "done", ms: r.ms, count: new Set([...S.model, ...S.repair].map((s) => s.text)).size, fixes, error: null };
-    S.warm = true;
   } catch (e) {
     if (seq !== S.seq) return;
     S.names = { state: "error", ms: null, count: 0, fixes: [], error: e?.code || e?.message || "unknown error" };
+    recompute();
+    return;
   }
+  if (seq !== S.seq) return;
+  const { fixes, ms } = applyCache();
+  S.names = namesDone(fixes, ms);
   recompute();
 }
 
 // ---------- cloud ----------
 async function ask() {
-  const masked = S.masked, map = new Map(S.map), task = $("task").value.trim();
+  if (S.splitError) return;
+  const masked = S.masked, map = new Map(S.map);
+  const task = (S.taskMode === "custom" ? S.maskedTask : S.task).trim();
   S.asking = true;
   renderAsk();
   try {
@@ -340,7 +399,7 @@ async function refreshDevice() {
     S.warm = true;
     render();
   }
-  if (S.device === "available" && S.text.trim() && S.names.state === "skipped") onTextChange();
+  if (S.device === "available" && S.text.trim() && S.names.state === "skipped") onInputChange();
   if (S.device === "downloading") setTimeout(refreshDevice, 3000);
 }
 
@@ -363,17 +422,25 @@ $("gbtn").addEventListener("click", async () => {
 });
 
 // ---------- wiring ----------
-$("text").addEventListener("input", onTextChange);
-$("task").addEventListener("input", renderAsk);
-$("presets").addEventListener("click", (e) => {
-  const t = e.target.closest("button")?.dataset.task;
-  if (t) { $("task").value = t; renderAsk(); }
-});
+$("text").addEventListener("input", onInputChange);
+$("task").addEventListener("input", onInputChange);
+function choose(btn) {
+  for (const b of $("presets").querySelectorAll("button")) b.setAttribute("aria-checked", String(b === btn));
+  S.verb = btn.dataset.verb;
+  const custom = btn.dataset.task === "custom";
+  S.taskMode = custom ? "custom" : "preset";
+  S.task = custom ? $("task").value : btn.dataset.task;
+  $("customwrap").hidden = !custom;
+  if (custom) $("task").focus();
+  onInputChange();
+}
+$("presets").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) choose(b); });
 $("ask").addEventListener("click", ask);
 document.addEventListener("selectionchange", () => {
   const sel = document.getSelection();
-  const t = sel && !sel.isCollapsed && $("preview").contains(sel.anchorNode) ? sel.toString().trim() : "";
-  $("hidesel").disabled = !(t.length >= 2 && !/\[[A-Z]+_\d+\]/.test(t) && occursIn(S.text, t));
+  const inPreview = sel && !sel.isCollapsed && ($("preview").contains(sel.anchorNode) || $("taskpreview").contains(sel.anchorNode));
+  const t = inPreview ? sel.toString().trim() : "";
+  $("hidesel").disabled = !(t.length >= 2 && !/\[[A-Z]+_\d+\]/.test(t) && occursIn(S.doc, t));
   $("hidesel").dataset.sel = t;
 });
 $("hidesel").addEventListener("mousedown", (e) => e.preventDefault()); // keep the selection
@@ -389,6 +456,7 @@ addEventListener("online", net);
 addEventListener("offline", net);
 
 AI.init();
+choose($("presets").querySelector("button"));
 if (PREVIEW) {
   S.device = PREVIEW;
   S.progress = PREVIEW === "downloading" ? 0.42 : null;

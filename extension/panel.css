@@ -69,6 +69,11 @@ textarea { min-height: 120px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chips button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
 .chips button:hover { border-color: var(--muted); }
+.chips.choose button { font-size: 13px; padding: 5px 12px; }
+.chips.choose button[aria-checked="true"] { background: var(--navy); color: var(--navy-ink); border-color: var(--navy); }
+#customwrap { margin-top: 10px; }
+.sentas { margin: 6px 0 0; }
+.inlineprev { color: var(--ink); line-height: 1.75; }
 
 .preview {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);

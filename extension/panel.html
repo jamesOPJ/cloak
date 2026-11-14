@@ -29,14 +29,6 @@
   <section class="step">
     <label for="text" class="label"><b>1</b> Your text</label>
     <textarea id="text" rows="7" placeholder="Paste an email, note or ticket. It stays on this computer."></textarea>
-    <label for="task" class="label sub">What should the AI do?</label>
-    <input id="task" type="text" value="Rewrite this to be shorter and more polite." autocomplete="off">
-    <div class="chips" id="presets">
-      <button data-task="Rewrite this to be shorter and more polite.">Rewrite politely</button>
-      <button data-task="Summarize this in three bullet points.">Summarize</button>
-      <button data-task="Draft a short, friendly reply to this message.">Draft a reply</button>
-      <button data-task="Fix the grammar and spelling. Keep the meaning.">Fix grammar</button>
-    </div>
   </section>
 
   <section class="step">
@@ -47,6 +39,21 @@
       <span id="counts" class="fine"></span>
     </div>
     <ul id="checks" class="checks"></ul>
+  </section>
+
+  <section class="step">
+    <div class="label" id="tasklabel"><b>3</b> Ask the cloud to…</div>
+    <div class="chips choose" id="presets" role="radiogroup" aria-labelledby="tasklabel">
+      <button role="radio" data-task="Rewrite this to be shorter and more polite." data-verb="Rewrite politely">Rewrite politely</button>
+      <button role="radio" data-task="Summarize this in three bullet points." data-verb="Summarize">Summarize</button>
+      <button role="radio" data-task="Draft a short, friendly reply to this message." data-verb="Draft a reply">Draft a reply</button>
+      <button role="radio" data-task="Fix the grammar and spelling. Keep the meaning." data-verb="Fix grammar">Fix grammar</button>
+      <button role="radio" data-task="custom" data-verb="Ask">Custom…</button>
+    </div>
+    <div id="customwrap" hidden>
+      <input id="task" type="text" placeholder="e.g. Turn this into a formal letter to the client" autocomplete="off" aria-label="Custom instruction">
+      <p class="fine sentas">Sent as: <span id="taskpreview" class="inlineprev"></span></p>
+    </div>
   </section>
 
   <section class="step">
