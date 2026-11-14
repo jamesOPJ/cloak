@@ -148,6 +148,25 @@ try {
     const prompts = await page.evaluate(() => self.__onDevicePrompts.length);
     pass(`${prompts} on-device prompts (stayed inside the browser, not on the network)`);
   }
+  // Preview mode: first-run screens can be shown on a machine that already has the model, without downloading.
+  if (useFake && !startDownload) {
+    for (const [mode, title] of [["consent", "needs Chrome's built-in AI"], ["downloading", "Downloading Gemini Nano"], ["locked", "can't run"]]) {
+      const pv = await browser.newPage();
+      await pv.setViewport({ width: 420, height: 900 });
+      await pv.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES, "available");
+      await pv.goto(`chrome-extension://${id}/panel.html?preview=${mode}`);
+      await pv.waitForFunction(() => document.getElementById("gtitle").textContent.length > 0, { polling: 250, timeout: 10000 });
+      const g = await pv.evaluate(() => ({ t: document.getElementById("gtitle").textContent, appHidden: document.getElementById("app").hidden,
+        note: document.getElementById("gnote").textContent }));
+      if (mode === "consent") await pv.evaluate(() => document.getElementById("gbtn").click());
+      await new Promise((r) => setTimeout(r, 800));
+      const calls = await pv.evaluate(() => self.__createCalls);
+      (g.t.includes(title) && g.appHidden && /Preview/.test(g.note) && calls === 0)
+        ? pass(`preview=${mode}: "${g.t}", no download`) : fail(`preview=${mode}: ${JSON.stringify({ ...g, calls })}`);
+      if (shot) await pv.screenshot({ path: shot.replace(/\.png$/, `-preview-${mode}.png`), fullPage: true });
+      await pv.close();
+    }
+  }
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`);
   if (shot) { await page.screenshot({ path: shot, fullPage: true }); pass(`screenshot ${shot}`); }
 } finally {

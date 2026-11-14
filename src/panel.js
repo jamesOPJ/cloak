@@ -9,6 +9,11 @@ const PH = new RegExp(`\\[(${TYPES.join("|")})_(\\d+)\\]`, "g");
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const BY_LABEL = { rule: "a fixed rule", model: "on-device AI", repair: "on-device AI (misread name, fixed)", you: "you" };
 
+// Preview mode (panel.html?preview=consent|downloading|locked) shows the first-run screens on a computer
+// that already has the model, e.g. for screenshots. It never downloads or sends anything.
+const PREVIEW = { consent: "downloadable", downloading: "downloading", locked: "unavailable" }[
+  new URLSearchParams(location.search).get("preview")] || null;
+
 const S = {
   text: "",
   rule: [], model: [], repair: [], user: [],
@@ -166,6 +171,7 @@ function renderGate() {
   body.replaceChildren();
   bar.hidden = true; pct.hidden = true; btn.hidden = true; btn.disabled = false; note.textContent = "";
 
+  if (PREVIEW) { note.textContent = "Preview of this screen only. Nothing is downloaded or sent."; note.className = "fine"; }
   if (S.device === "checking") {
     $("gtitle").textContent = "Checking this computer…";
     return;
@@ -187,7 +193,7 @@ function renderGate() {
     btn.hidden = false;
     btn.textContent = "Download Gemini Nano";
     if (S.device === "download-error") { note.textContent = `The download did not finish: ${S.downloadError}. You can try again.`; note.className = "fine warn"; }
-    else { note.textContent = "Nothing is downloaded until you press the button."; note.className = "fine"; }
+    else if (!PREVIEW) { note.textContent = "Nothing is downloaded until you press the button."; note.className = "fine"; }
     return;
   }
   if (S.device === "downloading") {
@@ -198,8 +204,7 @@ function renderGate() {
     $("barfill").style.width = `${p ?? 0}%`;
     pct.hidden = false;
     pct.textContent = p != null ? `${p}% downloaded` : "Waiting for Chrome to report progress…";
-    note.textContent = "Keep Chrome open until it finishes.";
-    note.className = "fine";
+    if (!PREVIEW) { note.textContent = "Keep Chrome open until it finishes."; note.className = "fine"; }
     return;
   }
   // unavailable / unsupported
@@ -340,6 +345,7 @@ async function refreshDevice() {
 }
 
 $("gbtn").addEventListener("click", async () => {
+  if (PREVIEW) return;
   if (!["downloadable", "download-error"].includes(S.device)) return;
   S.device = "downloading";
   S.progress = null;
@@ -383,5 +389,11 @@ addEventListener("online", net);
 addEventListener("offline", net);
 
 AI.init();
-render();
-refreshDevice();
+if (PREVIEW) {
+  S.device = PREVIEW;
+  S.progress = PREVIEW === "downloading" ? 0.42 : null;
+  render();
+} else {
+  render();
+  refreshDevice();
+}
