@@ -4,6 +4,7 @@
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID", "ADDRESS", "DOB"];
+// "CUSTOM" spans come from the user's own rules and carry their replacement word in `label`.
 
 // Fixed-format detectors: cheap, deterministic, never leave the device.
 const RULES = [
@@ -102,49 +103,91 @@ export function repairNearMisses(text, invented) {
   return out;
 }
 
-// Merge, drop exact duplicates and spans fully contained in a longer kept span.
-export function mergeSpans(spans) {
-  const sorted = [...spans].sort((a, b) => b.text.length - a.text.length);
-  const kept = [];
-  for (const s of sorted) {
-    if (kept.some((k) => k.text === s.text || k.text.includes(s.text))) continue;
-    kept.push(s);
+
+// User-defined rules: each group maps several words to one replacement word chosen by the user.
+// Matching is case-insensitive and whole-word; the cloud sees the replacement word itself.
+const PH_SHAPE = /\[\s*[A-Za-z]+_\d+\s*\]/;
+export function validGroups(groups) {
+  return (groups || [])
+    .map((g) => ({
+      replace: String(g?.replace || "").trim(),
+      words: [...new Set((g?.words || []).map((w) => String(w).trim()).filter((w) => w.length >= 2))],
+      restore: g?.restore !== false,
+    }))
+    .filter((g) => g.replace && !PH_SHAPE.test(g.replace) && g.words.length && !g.words.some((w) => w.toLowerCase() === g.replace.toLowerCase()));
+}
+export function customSpans(text, groups) {
+  const out = [], claimed = [];
+  const all = validGroups(groups).flatMap((g) => g.words.map((w) => [w, g]));
+  // longer words first, so "Acme Corp" claims its place before "Acme" can match inside it
+  for (const [w, g] of all.sort((a, b) => b[0].length - a[0].length)) {
+    const pre = /^[A-Za-z0-9]/.test(w) ? "(?<![A-Za-z0-9])" : "";
+    const post = /[A-Za-z0-9]$/.test(w) ? "(?![A-Za-z0-9])" : "";
+    for (const m of text.matchAll(new RegExp(pre + escapeRe(w) + post, "gi"))) {
+      const a = m.index, b = a + m[0].length;
+      if (claimed.some(([x, y]) => a < y && x < b)) continue;
+      claimed.push([a, b]);
+      if (!out.some((o) => o.text === m[0] && o.label === g.replace)) out.push({ text: m[0], type: "CUSTOM", label: g.replace, restore: g.restore, by: "custom" });
+    }
   }
-  return kept;
+  return out.sort((p, q) => text.indexOf(p.text) - text.indexOf(q.text));
 }
 
-// Replace every occurrence with [TYPE_n]; same value -> same placeholder.
+// Mask by marking non-overlapping intervals on the ORIGINAL text, then rebuilding it once.
+//  - user rules (spans with a label) claim their positions first, then longer spans before shorter ones;
+//  - a short span still covers its own separate occurrences ("Liu" in "Mr. Liu" after "Kevin Liu");
+//  - nothing is ever replaced inside an inserted placeholder.
+// Same value -> same placeholder; [TYPE_n] numbered in reading order; user rules use their own word.
 export function mask(text, spans) {
-  const map = new Map(); // placeholder -> original
+  const uniq = [];
+  for (const s of spans) if (s?.text && !uniq.some((u) => u.text === s.text && u.label === s.label)) uniq.push(s);
+  const order = [...uniq].sort((a, b) => (b.label ? 1 : 0) - (a.label ? 1 : 0) || b.text.length - a.text.length);
+  const taken = []; // [start, end, span]
+  for (const s of order) {
+    for (const m of text.matchAll(spanRegex(s.text))) {
+      const a = m.index, b = m.index + m[0].length;
+      if (!taken.some(([x, y]) => a < y && x < b)) taken.push([a, b, s]);
+    }
+  }
+  taken.sort((p, q) => p[0] - q[0]);
+  const map = new Map();       // placeholder -> original
+  const noRestore = new Set(); // user words whose real value must not be put back
+  const phOfValue = new Map();
   const counters = {};
-  const kept = mergeSpans(spans).filter((s) => occursIn(text, s.text));
-  // Number placeholders in reading order ([PERSON_1] is the first person in the text)...
-  const byPosition = [...kept].sort((a, b) => firstIndex(text, a.text) - firstIndex(text, b.text));
-  const phOf = new Map();
-  for (const s of byPosition) {
-    counters[s.type] = (counters[s.type] || 0) + 1;
-    phOf.set(s, `[${s.type}_${counters[s.type]}]`);
+  let masked = "", last = 0;
+  for (const [a, b, s] of taken) {
+    const key = (s.label ? "L:" + s.label : "T:" + s.type) + "\u0000" + s.text;
+    let ph = phOfValue.get(key);
+    if (!ph) {
+      if (s.label) ph = s.label;
+      else { counters[s.type] = (counters[s.type] || 0) + 1; ph = `[${s.type}_${counters[s.type]}]`; }
+      phOfValue.set(key, ph);
+      if (!map.has(ph)) map.set(ph, s.text); // a user word restores to the first variant that appears
+      if (s.label && s.restore === false) noRestore.add(ph);
+    }
+    masked += text.slice(last, a) + ph;
+    last = b;
   }
-  // ...but replace longest first so "Grace Liu" is not broken up by a shorter span.
-  let masked = text;
-  for (const s of kept) {
-    if (!occursIn(masked, s.text)) continue;
-    map.set(phOf.get(s), s.text);
-    masked = replaceSpan(masked, s.text, phOf.get(s));
-  }
-  return { masked, map };
+  masked += text.slice(last);
+  return { masked, map, noRestore };
 }
 
 // Restore on this device. Tolerates the cloud model writing "[person_1]", "PERSON_1" or "[ PERSON_1 ]".
 // Spaces are only swallowed INSIDE brackets, never around a bare PERSON_1.
 const PH_RE = new RegExp(`\\[\\s*(${TYPES.join("|")})_(\\d+)\\s*\\]|\\b(${TYPES.join("|")})_(\\d+)\\b`, "gi");
 const phKey = (m) => `[${(m[1] || m[3]).toUpperCase()}_${m[2] || m[4]}]`;
-export function unmask(text, map) {
-  return String(text).replace(PH_RE, (...m) => map.get(phKey(m)) ?? m[0]);
+const isTypePh = (k) => /^\[[A-Z]+_\d+\]$/.test(k);
+export function unmask(text, map, noRestore = new Set()) {
+  let out = String(text).replace(PH_RE, (...m) => map.get(phKey(m)) ?? m[0]);
+  for (const [label, original] of map) {
+    if (isTypePh(label) || noRestore.has(label)) continue;
+    out = out.replace(spanRegex(label), () => original);
+  }
+  return out;
 }
 export function droppedPlaceholders(reply, map) {
   const seen = new Set([...String(reply).matchAll(PH_RE)].map(phKey));
-  return [...map.keys()].filter((ph) => !seen.has(ph));
+  return [...map.keys()].filter((ph) => (isTypePh(ph) ? !seen.has(ph) : !occursIn(String(reply), ph)));
 }
 
 // Capitalized word pairs still visible after masking: shown to the user as "maybe a name?".

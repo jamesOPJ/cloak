@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
-  droppedPlaceholders, suggestions, leaks, occursIn,
+  droppedPlaceholders, suggestions, leaks, occursIn, customSpans,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -99,4 +99,38 @@ test("suggestions check every adjacent pair: 'Patient Grace Liu' still flags 'Gr
   assert.ok(sug.includes("Grace Liu"), JSON.stringify(sug));
   assert.ok(sug.includes("Samuel Ortiz"), JSON.stringify(sug));
   assert.ok(sug.includes("Bayview Clinic"), JSON.stringify(sug));
+});
+
+test("a short span inside a longer one still hides its own separate occurrences ('Mr. Liu')", () => {
+  const text = "Kevin Liu called. Later Mr. Liu emailed again.";
+  const { masked } = mask(text, [{ text: "Kevin Liu", type: "PERSON" }, { text: "Liu", type: "PERSON" }]);
+  assert.deepEqual(leaks(masked, ["Kevin Liu", "Liu"]), [], masked);
+});
+
+const GROUPS = [
+  { replace: "Client A", words: ["Acme Corp", "Acme", "ACME Inc."], restore: true },
+  { replace: "Project X", words: ["Falcon"], restore: false },
+];
+
+test("custom rules: case-insensitive, whole words only", () => {
+  const spans = customSpans("acme corp met ACME. Acmeville is a town. Falcon ships soon.", GROUPS);
+  assert.deepEqual(spans.map((s) => [s.text, s.label]), [["acme corp", "Client A"], ["ACME", "Client A"], ["Falcon", "Project X"]]);
+});
+
+test("custom rules: replaced with the user's word, restored to the first variant unless restore is off", () => {
+  const text = "Acme Corp signed. Acme will pay. Falcon ships in May.";
+  const { masked, map, noRestore } = mask(text, customSpans(text, GROUPS));
+  assert.equal(masked, "Client A signed. Client A will pay. Project X ships in May.");
+  assert.equal(unmask("Thank Client A for Project X.", map, noRestore), "Thank Acme Corp for Project X.");
+});
+
+test("custom rules win over an overlapping on-device span", () => {
+  const text = "Contract with Acme Corp Ltd and Dana Ruiz.";
+  const spans = [...customSpans(text, GROUPS), { text: "Acme Corp Ltd", type: "ORG" }, { text: "Dana Ruiz", type: "PERSON" }];
+  assert.equal(mask(text, spans).masked, "Contract with Client A Ltd and [PERSON_1].");
+});
+
+test("custom rules: invalid groups are ignored (empty word list, placeholder-looking replacement)", () => {
+  const bad = [{ replace: "", words: ["Acme"] }, { replace: "[PERSON_1]", words: ["Acme"] }, { replace: "Client B", words: [" ", ""] }];
+  assert.deepEqual(customSpans("Acme pays", bad), []);
 });

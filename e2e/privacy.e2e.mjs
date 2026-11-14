@@ -121,6 +121,28 @@ try {
     if (s.name === "Clinic admin" && useFake) (/misread a name as "Marvin Liu"/.test(checks) ? pass("misread name reported and fixed") : fail("no 'Fixed' notice for Marvin Liu"));
   }
 
+  // User rules: a project code name that no model would recognise as private.
+  const RULE_SECRETS = ["Falcon"];
+  await page.evaluate(() => {
+    document.getElementById("rulesbtn").click();
+    document.getElementById("addrule").click();
+    const r = document.querySelector("#rulelist .rule:last-child");
+    const rep = r.querySelector(".r-replace"); rep.value = "Project X"; rep.dispatchEvent(new Event("input"));
+    const w = r.querySelector(".r-words"); w.value = "Project Falcon, Falcon"; w.dispatchEvent(new Event("input"));
+  });
+  await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); },
+    SAMPLES[3].text + " Re: Project Falcon. The Falcon budget is tight.");
+  await wait(() => !document.getElementById("ask").disabled, null, 30000);
+  const pv = await page.$eval("#preview", (e) => e.textContent);
+  (!pv.includes("Falcon") && pv.includes("Project X") && /Your rules: /.test(await page.$eval("#checks", (e) => e.textContent)))
+    ? pass("user rule: 'Project Falcon' / 'Falcon' shown to the cloud as 'Project X'") : fail(`user rule not applied: ${pv.slice(-120)}`);
+  const saved = await browser.newPage();
+  if (useFake) await saved.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES, "available");
+  await saved.goto(`chrome-extension://${id}/panel.html`);
+  await saved.waitForFunction(() => /\(1\)/.test(document.getElementById("rulesbtn").textContent), { polling: 250, timeout: 10000 })
+    .then(() => pass("rule saved and loaded again in a new panel"), () => fail("rule was not saved"));
+  await saved.close();
+
   // A custom instruction can contain private data too; it must be protected like the text.
   const INSTRUCTION = "Write it as a reply to Kevin Liu and mention invoice INV-20931 and 650-555-0111.";
   const INSTRUCTION_SECRETS = ["Kevin Liu", "INV-20931", "650-555-0111"];
@@ -150,7 +172,7 @@ try {
   if (!sent.length) fail("no cloud request was captured");
 
   // The privacy assertion: nothing sensitive in ANY request body the panel ever sent.
-  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS];
+  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS];
   const leaked = useFake ? all.filter((v) => bodies.some((b) => b.body.includes(v))) : [];
   if (useFake) (leaked.length ? fail(`LEAKED in network requests: ${leaked.join(" ; ")}`) : pass(`0 of ${all.length} sensitive values in ${bodies.length} network request bodies`));
   if (useFake) {

@@ -35,8 +35,20 @@
     <div class="label"><b>2</b> What the cloud will see</div>
     <div id="preview" class="preview empty" aria-live="polite">Paste text above to see the private version.</div>
     <div class="tools">
-      <button id="hidesel" class="ghost" disabled>Hide selected text</button>
+      <span class="toolbtns">
+        <button id="hidesel" class="ghost" disabled>Hide selected text</button>
+        <button id="rulesbtn" class="ghost" aria-expanded="false" aria-controls="rules">Your rules</button>
+      </span>
       <span id="counts" class="fine"></span>
+    </div>
+    <div id="rules" class="card rules" hidden>
+      <div class="rulehead">
+        <b>Your rules</b>
+        <p class="fine">Words you always want replaced, and what the cloud should see instead.
+          Upper/lower case doesn't matter. Saved only in Chrome on this computer.</p>
+      </div>
+      <div id="rulelist"></div>
+      <button id="addrule" class="ghost">+ Add a rule</button>
     </div>
     <ul id="checks" class="checks"></ul>
   </section>
@@ -72,7 +84,7 @@
 
 <footer>
   <span id="net" class="fine"></span>
-  <span class="fine">Your original text stays on this computer. Cloak stores nothing.</span>
+  <span class="fine">Your original text stays on this computer and is never saved. Only your rules are saved, in Chrome on this computer.</span>
 </footer>
 </div>
 <script type="module" src="panel.js"></script>

@@ -1,13 +1,14 @@
 import * as AI from "./ai.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
-  suggestions, occursIn, guessType, TYPES,
+  suggestions, occursIn, guessType, TYPES, customSpans, validGroups,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
 const PH = new RegExp(`\\[(${TYPES.join("|")})_(\\d+)\\]`, "g");
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const BY_LABEL = { rule: "a fixed rule", model: "on-device AI", repair: "on-device AI (misread name, fixed)", you: "you" };
+const BY_LABEL = { rule: "a fixed rule", model: "on-device AI", repair: "on-device AI (misread name, fixed)", you: "you", custom: "your rule" };
+const isTypePh = (k) => /^\[[A-Z]+_\d+\]$/.test(k);
 
 // Preview mode (panel.html?preview=consent|downloading|locked) shows the first-run screens on a computer
 // that already has the model, e.g. for screenshots. It never downloads or sends anything.
@@ -22,6 +23,7 @@ const nameCache = new Map(); // part of the document -> on-device result, so edi
 const S = {
   text: "", task: "", taskMode: "preset", verb: "Rewrite politely", doc: SEP, maskedTask: "",
   rule: [], model: [], repair: [], user: [],
+  groups: [], custom: [], noRestore: new Set(),
   revealed: new Set(),
   device: "checking", warm: false, progress: null,
   names: { state: "idle", ms: null, count: 0, fixes: [], error: null },
@@ -43,10 +45,11 @@ function el(tag, props = {}, ...kids) {
 }
 
 // ---------- state -> masked text ----------
-function allSpans() { return [...S.rule, ...S.model, ...S.repair, ...S.user]; }
+function allSpans() { return [...S.custom, ...S.rule, ...S.model, ...S.repair, ...S.user]; }
 function recompute() {
   const spans = allSpans().filter((s) => !S.revealed.has(s.text) && !s.text.includes("\u2042"));
-  const { masked, map } = mask(S.doc, spans);
+  const { masked, map, noRestore } = mask(S.doc, spans);
+  S.noRestore = noRestore;
   const i = masked.indexOf(SEP);
   S.splitError = i < 0; // cannot happen unless a span crossed the separator; then nothing may be sent
   S.masked = i < 0 ? "" : masked.slice(0, i);
@@ -69,6 +72,13 @@ function renderPreview() {
     renderMasked(box, S.masked);
   }
   renderMasked($("taskpreview"), S.taskMode === "custom" ? S.maskedTask : "");
+}
+
+// Placeholders plus the user's replacement words currently in use (longest first, whole words).
+function tokenRe() {
+  const labels = [...S.map.keys()].filter((k) => !isTypePh(k)).sort((a, b) => b.length - a.length);
+  const lab = labels.map((l) => `${/^[A-Za-z0-9]/.test(l) ? "(?<![A-Za-z0-9])" : ""}${escapeRe(l)}${/[A-Za-z0-9]$/.test(l) ? "(?![A-Za-z0-9])" : ""}`);
+  return new RegExp([PH.source, ...lab].join("|"), "g");
 }
 
 function visibleSuggestions() {
@@ -106,15 +116,24 @@ function renderMasked(box, maskedPart) {
   };
 
   let last = 0;
-  for (const m of maskedPart.matchAll(PH)) {
+  for (const m of maskedPart.matchAll(tokenRe())) {
     box.append(...plain(maskedPart.slice(last, m.index)));
     const original = S.map.get(m[0]);
-    const by = S.byText.get(original) || "rule";
-    box.append(el("button", {
-      class: "ph", dataset: { by },
-      title: `Hidden: "${original}" — found by ${BY_LABEL[by]}. Click to show it to the cloud instead.`,
-      onclick: () => { S.revealed.add(original); recompute(); },
-    }, m[0]));
+    if (isTypePh(m[0])) {
+      const by = S.byText.get(original) || "rule";
+      box.append(el("button", {
+        class: "ph", dataset: { by },
+        title: `Hidden: "${original}" — found by ${BY_LABEL[by]}. Click to show it to the cloud instead.`,
+        onclick: () => { S.revealed.add(original); recompute(); },
+      }, m[0]));
+    } else {
+      const variants = [...new Set(S.custom.filter((c) => c.label === m[0]).map((c) => c.text))];
+      box.append(el("button", {
+        class: "ph custom", dataset: { by: "custom" },
+        title: `Your rule: "${variants.join('", "')}" → "${m[0]}". Click to send the real word instead.`,
+        onclick: () => { for (const v of variants) S.revealed.add(v); recompute(); },
+      }, m[0]));
+    }
     last = m.index + m[0].length;
   }
   box.append(...plain(maskedPart.slice(last)));
@@ -142,6 +161,13 @@ function renderChecks() {
     ul.append(check("bad", el("b", {}, "On-device AI: "), `failed (${n.error}). Names were NOT checked — review the preview before sending.`));
   }
 
+  const ruleHits = S.custom.filter((c) => !S.revealed.has(c.text));
+  if (ruleHits.length) {
+    const labels = [...new Set(ruleHits.map((c) => c.label))];
+    ul.append(check("ok", el("b", {}, "Your rules: "), `${new Set(ruleHits.map((c) => c.text.toLowerCase())).size} word${ruleHits.length === 1 ? "" : "s"} replaced with ${labels.map((l) => `"${l}"`).join(", ")}.`));
+    const clash = labels.filter((l) => occursIn(S.doc, l));
+    if (clash.length) ul.append(check("warn", el("b", {}, "Rule warning: "), `${clash.map((l) => `"${l}"`).join(", ")} already appear${clash.length === 1 ? "s" : ""} in your text, so the answer can't tell them apart. Pick a more unusual replacement word.`));
+  }
   if (taskHidden) ul.append(check("ok", el("b", {}, "Your instruction: "), `${taskHidden} private value${taskHidden === 1 ? "" : "s"} hidden there too.`));
   const sugg = visibleSuggestions();
   if (n.state !== "running" && n.state !== "waiting") {
@@ -300,6 +326,7 @@ function onInputChange() {
   if (S.taskMode === "custom") S.task = $("task").value;
   S.seq++;
   S.doc = S.text + SEP + (S.taskMode === "custom" ? S.task : ""); // text first, so placeholders number in reading order
+  S.custom = customSpans(S.doc, S.groups);
   S.rule = ruleSpans(S.doc);
   S.user = S.user.filter((s) => occursIn(S.doc, s.text));
   S.revealed = new Set([...S.revealed].filter((t) => occursIn(S.doc, t)));
@@ -349,7 +376,7 @@ async function runNames() {
 // ---------- cloud ----------
 async function ask() {
   if (S.splitError) return;
-  const masked = S.masked, map = new Map(S.map);
+  const masked = S.masked, map = new Map(S.map), noRestore = new Set(S.noRestore);
   const task = (S.taskMode === "custom" ? S.maskedTask : S.task).trim();
   S.asking = true;
   renderAsk();
@@ -358,11 +385,15 @@ async function ask() {
     const answer = $("answer");
     answer.replaceChildren();
     let last = 0;
-    const tolerant = new RegExp(`\\[\\s*(${TYPES.join("|")})_(\\d+)\\s*\\]|\\b(${TYPES.join("|")})_(\\d+)\\b`, "gi");
+    const labels = [...map.keys()].filter((k) => !isTypePh(k) && !noRestore.has(k)).sort((a, b) => b.length - a.length);
+    const tolerant = new RegExp([`\\[\\s*(${TYPES.join("|")})_(\\d+)\\s*\\]|\\b(${TYPES.join("|")})_(\\d+)\\b`,
+      ...labels.map((l) => `(?<![A-Za-z0-9])${escapeRe(l)}(?![A-Za-z0-9])`)].join("|"), "gi");
     for (const m of r.text.matchAll(tolerant)) {
       answer.append(r.text.slice(last, m.index));
-      const key = `[${(m[1] || m[3]).toUpperCase()}_${m[2] || m[4]}]`;
-      const orig = map.get(key);
+      let key = null;
+      if (m[1] || m[3]) key = `[${(m[1] || m[3]).toUpperCase()}_${m[2] || m[4]}]`;
+      else if (labels.includes(m[0])) key = m[0]; // user words restore only on an exact match, same as Copy (unmask)
+      const orig = key ? map.get(key) : null;
       answer.append(orig ? el("mark", { title: `Restored on this computer from ${key}` }, orig) : m[0]);
       last = m.index + m[0].length;
     }
@@ -374,7 +405,7 @@ async function ask() {
       (dropped.length ? ` · not mentioned: ${dropped.join(" ")}` : "");
     $("result").hidden = false;
     $("copy").onclick = async () => {
-      await navigator.clipboard.writeText(unmask(r.text, map));
+      await navigator.clipboard.writeText(unmask(r.text, map, noRestore));
       $("copy").textContent = "Copied";
       setTimeout(() => { $("copy").textContent = "Copy"; }, 1500);
     };
@@ -421,6 +452,63 @@ $("gbtn").addEventListener("click", async () => {
   refreshDevice();
 });
 
+// ---------- user rules (saved in chrome.storage.local, never sent anywhere) ----------
+const store = globalThis.chrome?.storage?.local;
+let saveTimer;
+function saveRules() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => store?.set({ rules: S.groups }), 300);
+}
+function splitWords(v) { return v.split(/[,\n]/).map((w) => w.trim()).filter(Boolean); }
+function ruleProblem(g) {
+  if (!g.replace.trim() && !g.words.length) return "";
+  if (!g.replace.trim()) return "Type the word the cloud should see instead.";
+  if (/\[\s*[A-Za-z]+_\d+\s*\]/.test(g.replace)) return "Pick a replacement that doesn't look like [PERSON_1].";
+  if (!g.words.filter((w) => w.length >= 2).length) return "Add at least one word (2+ characters) to replace.";
+  if (g.words.some((w) => w.toLowerCase() === g.replace.trim().toLowerCase())) return "The replacement can't be one of the words it replaces.";
+  return "";
+}
+function renderRules() {
+  const valid = validGroups(S.groups).length;
+  $("rulesbtn").textContent = valid ? `Your rules (${valid})` : "Your rules";
+  const list = $("rulelist");
+  list.replaceChildren();
+  S.groups.forEach((g, i) => {
+    const err = el("p", { class: "fine warn r-err" }, ruleProblem(g));
+    const update = () => { err.textContent = ruleProblem(g); $("rulesbtn").textContent = validGroups(S.groups).length ? `Your rules (${validGroups(S.groups).length})` : "Your rules"; saveRules(); onInputChange(); };
+    list.append(el("div", { class: "rule" },
+      el("label", {}, "Replace with",
+        el("input", { type: "text", class: "r-replace", value: g.replace, placeholder: "e.g. Client A", "aria-label": "Replacement word",
+          oninput: (e) => { g.replace = e.target.value; update(); } })),
+      el("label", {}, "These words (comma or one per line)",
+        el("textarea", { class: "r-words", rows: "2", placeholder: "e.g. Acme Corp, Acme, ACME Inc.", "aria-label": "Words to replace",
+          oninput: (e) => { g.words = splitWords(e.target.value); update(); } }, g.words.join(", "))),
+      el("div", { class: "row" },
+        el("label", { class: "r-restore" },
+          el("input", { type: "checkbox", ...(g.restore !== false ? { checked: "" } : {}),
+            onchange: (e) => { g.restore = e.target.checked; update(); } }),
+          "Put the real word back in the answer"),
+        el("button", { class: "ghost small r-del", onclick: () => { S.groups.splice(i, 1); saveRules(); renderRules(); onInputChange(); } }, "Delete")),
+      err));
+  });
+  if (!S.groups.length) list.append(el("p", { class: "fine" }, "No rules yet. Example: replace “Acme Corp, Acme” with “Client A”."));
+}
+$("rulesbtn").addEventListener("click", () => {
+  const open = $("rules").hidden;
+  $("rules").hidden = !open;
+  $("rulesbtn").setAttribute("aria-expanded", String(open));
+});
+$("addrule").addEventListener("click", () => {
+  S.groups.push({ replace: "", words: [], restore: true });
+  renderRules();
+  $("rulelist").querySelectorAll(".r-replace")[S.groups.length - 1]?.focus();
+});
+async function loadRules() {
+  try { S.groups = (await store?.get("rules"))?.rules || []; } catch { S.groups = []; }
+  renderRules();
+  onInputChange();
+}
+
 // ---------- wiring ----------
 $("text").addEventListener("input", onInputChange);
 $("task").addEventListener("input", onInputChange);
@@ -465,3 +553,4 @@ if (PREVIEW) {
   render();
   refreshDevice();
 }
+loadRules();

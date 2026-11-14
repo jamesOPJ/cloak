@@ -121,3 +121,15 @@ pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); background: var(--bg); 
 .center { text-align: center; }
 .warn { color: var(--red); }
 footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 10px 0 4px; display: flex; flex-direction: column; gap: 2px; }
+
+.toolbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.rules { margin-top: 10px; }
+.rulehead p { margin: 2px 0 10px; }
+.rule { border-top: 1px solid var(--line); padding: 10px 0; display: grid; gap: 6px; }
+.rule:first-child { border-top: 0; padding-top: 0; }
+.rule label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.rule input[type=text], .rule textarea { font-size: 13px; padding: 6px 8px; min-height: 0; }
+.rule .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.rule .r-restore { display: flex; align-items: center; gap: 6px; grid-template-columns: none; }
+.rule .r-err { margin: 0; }
+.ph.custom { background: transparent; color: var(--ink); border: 1.5px solid var(--navy); font-family: inherit; font-size: 12px; }
