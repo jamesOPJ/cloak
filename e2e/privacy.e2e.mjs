@@ -22,7 +22,7 @@ const FAKE_ANSWERS = {
   "Clinic admin": "PERSON: Grace Liu\nPERSON: Samuel Ortiz\nORG: Bayview Clinic\nPERSON: Marvin Liu", // real-device misread
 };
 
-function fakeLanguageModel(answers, samples) {
+function fakeLanguageModel(answers, samples, startState) {
   const pick = (prompt) => {
     if (/single word OK/.test(prompt)) return "OK";
     const s = samples.find((x) => prompt.includes(x.text.slice(0, 40)));
@@ -30,13 +30,28 @@ function fakeLanguageModel(answers, samples) {
   };
   const text = (contents) => JSON.stringify(contents);
   self.__onDevicePrompts = [];
+  self.__createCalls = 0;
+  let state = startState;
   self.LanguageModel = {
-    availability: async () => "available",
-    create: async () => ({
+    availability: async () => state,
+    create: async (opts = {}) => {
+      self.__createCalls++;
+      if (state === "downloadable" || state === "downloading") {
+        state = "downloading";
+        const m = new EventTarget();
+        opts.monitor?.(m);
+        for (const loaded of [0.1, 0.4, 0.75, 1]) {
+          await new Promise((r) => setTimeout(r, 400));
+          const ev = new Event("downloadprogress"); ev.loaded = loaded; m.dispatchEvent(ev);
+        }
+        state = "available";
+      }
+      return {
       prompt: async (contents) => { const p = text(contents); self.__onDevicePrompts.push(p); await new Promise((r) => setTimeout(r, 300)); return pick(p); },
       promptStreaming: () => { throw new Error("not used"); },
       destroy() {},
-    }),
+      };
+    },
   };
 }
 
@@ -48,7 +63,8 @@ try {
   const id = await browser.installExtension(new URL("../dist", import.meta.url).pathname);
   const page = await browser.newPage();
   await page.setViewport({ width: 420, height: 900 });
-  if (useFake) await page.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES);
+  const startDownload = process.argv.includes("--download");
+  if (useFake) await page.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES, startDownload ? "downloadable" : "available");
   if (process.argv.includes("--dark")) await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
   const bodies = [];
   const errors = [];
@@ -57,17 +73,50 @@ try {
   await page.goto(`chrome-extension://${id}/panel.html`);
   const wait = (fn, arg, timeout = 60000) => page.waitForFunction(fn, { timeout, polling: 250 }, arg);
 
-  await wait(() => !/Checking/.test(document.getElementById("device").textContent));
+  await wait(() => !/Checking/.test(document.getElementById("device").textContent) &&
+    (document.getElementById("gate").hidden || !/Checking/.test(document.getElementById("gtitle").textContent)));
   const pill = await page.$eval("#device", (e) => e.textContent.trim());
   pass(`device pill: "${pill}"`);
+  const appState = () => page.evaluate(() => ({ appHidden: document.getElementById("app").hidden, inert: document.getElementById("app").inert,
+    gateHidden: document.getElementById("gate").hidden, title: document.getElementById("gtitle").textContent,
+    btn: document.getElementById("gbtn").hidden ? null : document.getElementById("gbtn").textContent }));
+
+  if (!useFake) {
+    // No on-device AI on this machine: the app must stay locked and nothing may reach the cloud.
+    const g = await appState();
+    (g.appHidden && g.inert && !g.gateHidden && /can't run/.test(g.title)) ? pass(`locked: "${g.title}"`) : fail(`app not locked: ${JSON.stringify(g)}`);
+    await new Promise((r) => setTimeout(r, 1500));
+    const cloud = bodies.filter((b) => /generateContent/.test(b.url));
+    cloud.length ? fail(`${cloud.length} cloud requests while locked`) : pass("no cloud request while locked");
+    if (shot) { await page.screenshot({ path: shot, fullPage: true }); pass(`screenshot ${shot}`); }
+    await browser.close();
+    console.log(failures ? `\n${failures} FAILED` : "\nALL PASSED");
+    process.exit(failures ? 1 : 0);
+  }
+  if (startDownload) {
+    const g = await appState();
+    (g.appHidden && g.inert && g.btn === "Download Gemini Nano") ? pass("consent screen shown, app locked") : fail(`no consent screen: ${JSON.stringify(g)}`);
+    await new Promise((r) => setTimeout(r, 1500));
+    const calls = await page.evaluate(() => self.__createCalls);
+    calls === 0 ? pass("nothing downloaded before consent") : fail(`${calls} create() calls before consent`);
+    if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-consent.png"), fullPage: true });
+    await page.evaluate(() => document.getElementById("gbtn").click());
+    await wait(() => /\d+% downloaded/.test(document.getElementById("gpct").textContent), null, 10000);
+    pass(`download progress shown: "${await page.$eval("#gpct", (e) => e.textContent)}"`);
+    if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-downloading.png"), fullPage: true });
+    await wait(() => !document.getElementById("app").hidden, null, 20000);
+    pass("app unlocked after the download finished");
+  } else {
+    const g = await appState();
+    (!g.appHidden && !g.inert && g.gateHidden) ? pass("model already on device: app open") : fail(`app locked although model is available: ${JSON.stringify(g)}`);
+  }
 
   for (const s of SAMPLES) {
     await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, s.text);
     await wait(() => !document.getElementById("ask").disabled || /NOT checked/.test(document.getElementById("checks").textContent));
     const preview = await page.$eval("#preview", (e) => e.textContent);
     const visible = s.expected.filter((v) => preview.includes(v));
-    if (useFake) (visible.length ? fail(`[${s.name}] still visible in preview: ${visible.join(" ; ")}`) : pass(`[${s.name}] preview hides all ${s.expected.length} values`));
-    else pass(`[${s.name}] rules-only preview, still visible (names, expected without on-device AI): ${visible.length}`);
+    visible.length ? fail(`[${s.name}] still visible in preview: ${visible.join(" ; ")}`) : pass(`[${s.name}] preview hides all ${s.expected.length} values`);
     const checks = await page.$eval("#checks", (e) => e.textContent);
     if (s.name === "Clinic admin" && useFake) (/misread a name as "Marvin Liu"/.test(checks) ? pass("misread name reported and fixed") : fail("no 'Fixed' notice for Marvin Liu"));
   }

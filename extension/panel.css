@@ -43,9 +43,17 @@ button, input, textarea { font: inherit; color: inherit; }
 @keyframes pulse { 50% { opacity: .3; } }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
-.setup { margin-bottom: 14px; }
-.setup h2 { font-size: 15px; margin: 0 0 4px; }
-.setup p { margin: 0 0 10px; color: var(--muted); }
+.gate { padding: 18px 0 8px; }
+.gatecard { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 16px; }
+.gatecard h2 { font-size: 17px; margin: 0 0 8px; line-height: 1.35; }
+.gbody p { margin: 0 0 10px; }
+.gbody ul { margin: 0 0 12px; padding-left: 18px; color: var(--muted); }
+.gbody li { margin: 3px 0; }
+.gbody .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 4px 0 14px; font-size: 13px; }
+.gbody .facts dt { color: var(--muted); }
+.gbody .facts dd { margin: 0; font-weight: 600; }
+#gpct { margin: 0 0 8px; }
+#gnote { margin: 10px 0 0; }
 .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 6px 0 8px; }
 .bar > div { height: 100%; width: 0; background: var(--navy); transition: width .3s; }
 

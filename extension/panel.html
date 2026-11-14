@@ -12,14 +12,18 @@
   <div id="device" class="pill" role="status" aria-live="polite"><i class="dot"></i><span>Checking on-device AI…</span></div>
 </header>
 
-<section id="setup" class="card setup" hidden>
-  <h2>Turn on on-device AI</h2>
-  <p>Cloak finds names with Gemini Nano, the AI built into Chrome, so your text never leaves this computer to be checked.
-     Chrome downloads it once (a few GB, about 10 minutes).</p>
-  <button id="enable" class="primary">Turn on</button>
-  <div class="bar" hidden><div id="barfill"></div></div>
-  <p class="fine" id="setupnote">Until then, Cloak still hides emails, phone numbers, money, accounts and IDs with fixed rules.</p>
+<section id="gate" class="gate" aria-live="polite">
+  <div class="gatecard">
+    <h2 id="gtitle">Checking this computer…</h2>
+    <div id="gbody" class="gbody"></div>
+    <div class="bar" id="gbar" hidden><div id="barfill"></div></div>
+    <p id="gpct" class="fine" hidden></p>
+    <button id="gbtn" class="primary wide" hidden></button>
+    <p id="gnote" class="fine"></p>
+  </div>
 </section>
+
+<div id="app" hidden inert>
 
 <main>
   <section class="step">
@@ -63,6 +67,7 @@
   <span id="net" class="fine"></span>
   <span class="fine">Your original text stays on this computer. Cloak stores nothing.</span>
 </footer>
+</div>
 <script type="module" src="panel.js"></script>
 </body>
 </html>

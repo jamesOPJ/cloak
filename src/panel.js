@@ -150,13 +150,69 @@ function renderDevice() {
   pill.querySelector("span").textContent = label;
   pill.title = "Gemini Nano runs inside Chrome on this computer. Cloak uses it to find names without sending your text anywhere.";
 
-  const setup = $("setup");
-  setup.hidden = !["downloadable", "downloading"].includes(S.device);
-  const bar = setup.querySelector(".bar");
-  bar.hidden = S.device !== "downloading";
-  $("barfill").style.width = `${Math.round((S.progress || 0) * 100)}%`;
-  $("enable").disabled = S.device === "downloading";
-  $("enable").textContent = S.device === "downloading" ? "Downloading…" : "Turn on";
+}
+
+// ---------- gate: nothing is usable until Gemini Nano is on this computer ----------
+// A privacy tool must not offer a "half-protected" mode, so the whole app stays hidden (and inert)
+// until the on-device model is downloaded. The download only starts after the user agrees.
+function renderGate() {
+  const ready = S.device === "available";
+  $("gate").hidden = ready;
+  $("app").hidden = !ready;
+  $("app").inert = !ready;
+  if (ready) return;
+
+  const body = $("gbody"), btn = $("gbtn"), bar = $("gbar"), pct = $("gpct"), note = $("gnote");
+  body.replaceChildren();
+  bar.hidden = true; pct.hidden = true; btn.hidden = true; btn.disabled = false; note.textContent = "";
+
+  if (S.device === "checking") {
+    $("gtitle").textContent = "Checking this computer…";
+    return;
+  }
+  if (S.device === "downloadable" || S.device === "download-error") {
+    $("gtitle").textContent = "Cloak needs Chrome's built-in AI";
+    body.append(
+      el("p", {}, "Cloak finds names, companies and addresses with Gemini Nano, an AI model that runs inside Chrome on this computer. " +
+        "That is how your text gets checked without being sent anywhere."),
+      el("p", {}, "Before you can use Cloak, Chrome has to download it once:"),
+      el("dl", { class: "facts" },
+        el("dt", {}, "What"), el("dd", {}, "Gemini Nano (Google), installed by Chrome"),
+        el("dt", {}, "Size"), el("dd", {}, "a few GB"),
+        el("dt", {}, "Time"), el("dd", {}, "about 10 minutes"),
+        el("dt", {}, "Disk space"), el("dd", {}, "at least 22 GB free"),
+        el("dt", {}, "Your text"), el("dd", {}, "not used or sent during the download")),
+      el("p", { class: "fine" }, "It is downloaded once and shared with other Chrome features that use built-in AI. " +
+        "You can remove it later in chrome://on-device-internals."));
+    btn.hidden = false;
+    btn.textContent = "Download Gemini Nano";
+    if (S.device === "download-error") { note.textContent = `The download did not finish: ${S.downloadError}. You can try again.`; note.className = "fine warn"; }
+    else { note.textContent = "Nothing is downloaded until you press the button."; note.className = "fine"; }
+    return;
+  }
+  if (S.device === "downloading") {
+    $("gtitle").textContent = "Downloading Gemini Nano…";
+    const p = S.progress != null ? Math.round(S.progress * 100) : null;
+    body.append(el("p", {}, "Cloak opens as soon as the download finishes. You can keep using Chrome in the meantime."));
+    bar.hidden = false;
+    $("barfill").style.width = `${p ?? 0}%`;
+    pct.hidden = false;
+    pct.textContent = p != null ? `${p}% downloaded` : "Waiting for Chrome to report progress…";
+    note.textContent = "Keep Chrome open until it finishes.";
+    note.className = "fine";
+    return;
+  }
+  // unavailable / unsupported
+  $("gtitle").textContent = "This computer can't run Chrome's built-in AI";
+  body.append(
+    el("p", {}, "Cloak only works when names can be found on your own computer, so it will not send anything to the cloud without it."),
+    el("p", {}, "Chrome's built-in AI needs:"),
+    el("ul", {},
+      el("li", {}, "Desktop Chrome 139 or newer on Windows 10/11, macOS 13+, Linux, or a Chromebook Plus"),
+      el("li", {}, "At least 22 GB of free disk space"),
+      el("li", {}, "A GPU with more than 4 GB of memory, or 16 GB of RAM and 4 CPU cores"),
+      el("li", {}, "An unmetered internet connection for the one-time download")),
+    el("p", { class: "fine" }, `Chrome reports: ${S.device === "unsupported" ? "built-in AI is not supported in this browser" : "the model is unavailable on this device"}.`));
 }
 
 function renderAsk() {
@@ -178,6 +234,7 @@ function renderAsk() {
 
 function render() {
   renderDevice();
+  renderGate();
   renderPreview();
   renderChecks();
   renderAsk();
@@ -269,7 +326,9 @@ async function ask() {
 
 // ---------- device setup ----------
 async function refreshDevice() {
-  S.device = await AI.deviceStatus();
+  const d = await AI.deviceStatus();
+  if (S.device === "download-error" && d === "downloadable") return;
+  S.device = d;
   render();
   if (S.device === "available" && !S.warm) {
     try { await AI.warmUp(); } catch { /* the real check will report errors */ }
@@ -277,17 +336,21 @@ async function refreshDevice() {
     render();
   }
   if (S.device === "available" && S.text.trim() && S.names.state === "skipped") onTextChange();
-  if (S.device === "downloading") setTimeout(refreshDevice, 5000);
+  if (S.device === "downloading") setTimeout(refreshDevice, 3000);
 }
 
-$("enable").addEventListener("click", async () => {
+$("gbtn").addEventListener("click", async () => {
+  if (!["downloadable", "download-error"].includes(S.device)) return;
   S.device = "downloading";
-  S.progress = 0;
+  S.progress = null;
   render();
   try {
-    await AI.enableDevice((p) => { S.progress = p; renderDevice(); });
+    await AI.enableDevice((p) => { S.progress = p; renderGate(); });
   } catch (e) {
-    $("setupnote").textContent = `Could not turn on on-device AI: ${e?.message || e}`;
+    S.device = "download-error";
+    S.downloadError = e?.message || String(e);
+    render();
+    return;
   }
   S.progress = null;
   refreshDevice();
