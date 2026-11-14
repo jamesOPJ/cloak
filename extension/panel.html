@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloak</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon32.png" alt="" width="22" height="22"><span>Cloak</span></div>
+  <div id="device" class="pill" role="status" aria-live="polite"><i class="dot"></i><span>Checking on-device AI…</span></div>
+</header>
+
+<section id="setup" class="card setup" hidden>
+  <h2>Turn on on-device AI</h2>
+  <p>Cloak finds names with Gemini Nano, the AI built into Chrome, so your text never leaves this computer to be checked.
+     Chrome downloads it once (a few GB, about 10 minutes).</p>
+  <button id="enable" class="primary">Turn on</button>
+  <div class="bar" hidden><div id="barfill"></div></div>
+  <p class="fine" id="setupnote">Until then, Cloak still hides emails, phone numbers, money, accounts and IDs with fixed rules.</p>
+</section>
+
+<main>
+  <section class="step">
+    <label for="text" class="label"><b>1</b> Your text</label>
+    <textarea id="text" rows="7" placeholder="Paste an email, note or ticket. It stays on this computer."></textarea>
+    <label for="task" class="label sub">What should the AI do?</label>
+    <input id="task" type="text" value="Rewrite this to be shorter and more polite." autocomplete="off">
+    <div class="chips" id="presets">
+      <button data-task="Rewrite this to be shorter and more polite.">Rewrite politely</button>
+      <button data-task="Summarize this in three bullet points.">Summarize</button>
+      <button data-task="Draft a short, friendly reply to this message.">Draft a reply</button>
+      <button data-task="Fix the grammar and spelling. Keep the meaning.">Fix grammar</button>
+    </div>
+  </section>
+
+  <section class="step">
+    <div class="label"><b>2</b> What the cloud will see</div>
+    <div id="preview" class="preview empty" aria-live="polite">Paste text above to see the private version.</div>
+    <div class="tools">
+      <button id="hidesel" class="ghost" disabled>Hide selected text</button>
+      <span id="counts" class="fine"></span>
+    </div>
+    <ul id="checks" class="checks"></ul>
+  </section>
+
+  <section class="step">
+    <button id="ask" class="primary wide" disabled>Ask cloud Gemini</button>
+    <p id="asknote" class="fine center"></p>
+    <div id="result" class="card result" hidden>
+      <div class="resulthead">
+        <span id="resultmeta" class="fine"></span>
+        <button id="copy" class="ghost small">Copy</button>
+      </div>
+      <div id="answer" class="answer"></div>
+      <details id="rawwrap"><summary>Exactly what the cloud returned</summary><pre id="raw"></pre></details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span id="net" class="fine"></span>
+  <span class="fine">Your original text stays on this computer. Cloak stores nothing.</span>
+</footer>
+<script type="module" src="panel.js"></script>
+</body>
+</html>

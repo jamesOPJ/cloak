@@ -148,14 +148,16 @@ export function droppedPlaceholders(reply, map) {
 }
 
 // Capitalized word pairs still visible after masking: shown to the user as "maybe a name?".
+// Every adjacent pair is checked, so "Patient Grace Liu" still yields "Grace Liu".
 export function suggestions(masked) {
   const out = new Set();
-  const re = new RegExp(`\\b(${CAP})\\s+(${CAP})\\b`, "g");
-  for (const m of masked.matchAll(re)) {
-    // Both words must look like name parts: "Monday March" or "Dear Kevin" are not suggested.
-    const [w1, w2] = [m[1], m[2]];
-    const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w);
-    if (nameLike(w1) && nameLike(w2) && !COMMON_CAPS.has(`${w1} ${w2}`)) out.add(`${w1} ${w2}`);
+  const words = [...masked.matchAll(new RegExp(`\\b${CAP}\\b`, "g"))];
+  const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w);
+  for (let k = 0; k + 1 < words.length; k++) {
+    const a = words[k], b = words[k + 1];
+    const gap = masked.slice(a.index + a[0].length, b.index);
+    if (!/^[ \t]+$/.test(gap)) continue; // must be separated by spaces only
+    if (nameLike(a[0]) && nameLike(b[0]) && !COMMON_CAPS.has(`${a[0]} ${b[0]}`)) out.add(`${a[0]} ${b[0]}`);
   }
   return [...out];
 }

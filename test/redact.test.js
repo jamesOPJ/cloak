@@ -93,3 +93,10 @@ test("suggestions flag a visible name but not month names or titles", () => {
   assert.ok(sug.includes("Kevin Liu"));
   assert.ok(!sug.some((x) => /Monday|March|Senior Analyst/.test(x)), JSON.stringify(sug));
 });
+
+test("suggestions check every adjacent pair: 'Patient Grace Liu' still flags 'Grace Liu'", () => {
+  const sug = suggestions("Patient Grace Liu, DOB [DOB_1], was referred by Dr. Samuel Ortiz at Bayview Clinic.");
+  assert.ok(sug.includes("Grace Liu"), JSON.stringify(sug));
+  assert.ok(sug.includes("Samuel Ortiz"), JSON.stringify(sug));
+  assert.ok(sug.includes("Bayview Clinic"), JSON.stringify(sug));
+});

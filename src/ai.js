@@ -1,0 +1,148 @@
+// Firebase AI Logic hybrid inference for Cloak.
+//  - On-device (Gemini Nano in Chrome), ONLY_ON_DEVICE: finds names. Never falls back to the cloud,
+//    so the original text can never leave the computer through this path.
+//  - Cloud (Gemini), ONLY_IN_CLOUD: answers the request. It only ever receives the placeholder text.
+//  - Remote Config: prompts and cloud model can be tuned without shipping a new build.
+import { initializeApp } from "firebase/app";
+import { initializeAppCheck, CustomProvider } from "firebase/app-check";
+import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode } from "firebase/ai";
+import { getRemoteConfig, fetchAndActivate, getValue } from "firebase/remote-config";
+
+const EN = [{ type: "text", languages: ["en"] }];
+
+export const DEFAULTS = {
+  names_prompt:
+    "List every person's name, company or organization name, and street address in the text below. " +
+    "Write one per line as TYPE: value, where TYPE is PERSON, ORG or ADDRESS. Copy each value exactly as written. " +
+    "Do not list job titles or generic words. Output only the list.\n\nTEXT:\n{text}",
+  cloud_system:
+    "The user's text contains placeholders such as [PERSON_1], [ORG_2], [MONEY_1] or [EMAIL_1]. " +
+    "Each one stands for a real value that was hidden for privacy. Treat placeholders as the real values. " +
+    "Whenever you refer to one, write the placeholder exactly as given, including the square brackets and number. " +
+    "Never replace a placeholder with an invented name, number or address. Do not mention that placeholders exist.",
+  cloud_model: "gemini-3.5-flash-lite",
+  chunk_chars: "1800",
+};
+
+let app, ai, rc, local, cloud, cloudKey;
+let rcStatus = "defaults";
+
+export function init() {
+  if (app) return;
+  // Debug-provider App Check (accepted for contest submissions). The token is injected at build time
+  // and is never committed to the repository.
+  self.FIREBASE_APPCHECK_DEBUG_TOKEN = __APPCHECK_DEBUG_TOKEN__;
+  app = initializeApp(__FIREBASE_CONFIG__);
+  initializeAppCheck(app, {
+    provider: new CustomProvider({ getToken: () => Promise.reject(new Error("debug-provider build")) }),
+    isTokenAutoRefreshEnabled: true,
+  });
+  ai = getAI(app, { backend: new GoogleAIBackend() });
+  try {
+    rc = getRemoteConfig(app);
+    rc.settings.minimumFetchIntervalMillis = 60 * 60 * 1000;
+    rc.defaultConfig = DEFAULTS;
+    fetchAndActivate(rc).then(() => { rcStatus = "remote"; }).catch(() => { rcStatus = "defaults"; });
+  } catch {
+    rc = null;
+  }
+}
+
+export const configSource = () => rcStatus;
+function cfg(key) {
+  try {
+    const v = rc ? getValue(rc, key).asString() : "";
+    return v || DEFAULTS[key];
+  } catch {
+    return DEFAULTS[key];
+  }
+}
+
+function localModel() {
+  init();
+  if (!local) {
+    local = getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_ON_DEVICE,
+      onDeviceParams: { createOptions: { expectedInputs: EN, expectedOutputs: EN } },
+    });
+  }
+  return local;
+}
+
+function cloudModel() {
+  init();
+  const key = cfg("cloud_model") + "|" + cfg("cloud_system");
+  if (!cloud || key !== cloudKey) {
+    cloud = getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: { model: cfg("cloud_model"), systemInstruction: cfg("cloud_system") },
+    });
+    cloudKey = key;
+  }
+  return cloud;
+}
+
+// The SDK destroys the previous on-device session whenever a new call starts (observed on a real Mac:
+// "The model execution session has been destroyed"), so on-device work runs strictly one at a time.
+let chain = Promise.resolve();
+function onDevice(fn) {
+  const run = chain.then(fn, fn);
+  chain = run.catch(() => {});
+  return run;
+}
+
+/** "available" | "downloadable" | "downloading" | "unavailable" | "unsupported" */
+export async function deviceStatus() {
+  if (!self.LanguageModel) return "unsupported";
+  try {
+    return await self.LanguageModel.availability({ expectedInputs: EN, expectedOutputs: EN });
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** Must be called from a click. Downloads Gemini Nano if needed. */
+export function enableDevice(onProgress) {
+  return localModel().initializeDeviceModel(onProgress);
+}
+
+/** Load the model into memory before the user needs it (first call on a real Mac took 33 s, later ones ~2 s). */
+export function warmUp() {
+  return onDevice(() => localModel().generateContent("Reply with the single word OK."));
+}
+
+function chunks(text) {
+  const max = Number(cfg("chunk_chars")) || 1800;
+  if (text.length <= max) return [text];
+  const out = [];
+  let cur = "";
+  for (const part of text.split(/(\n\s*\n)/)) {
+    if ((cur + part).length > max && cur) { out.push(cur); cur = ""; }
+    if (part.length > max) {
+      for (let i = 0; i < part.length; i += max) out.push(part.slice(i, i + max));
+    } else cur += part;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+
+/** On-device only. Returns the raw "TYPE: value" lines for all chunks, time taken and where it ran. */
+export async function findNames(text, onChunk) {
+  const parts = chunks(text);
+  const t0 = performance.now();
+  let raw = "", source = "on_device";
+  for (let i = 0; i < parts.length; i++) {
+    const r = await onDevice(() => localModel().generateContent(cfg("names_prompt").replace("{text}", parts[i])));
+    raw += r.response.text() + "\n";
+    source = r.response.inferenceSource || source;
+    onChunk?.(i + 1, parts.length);
+  }
+  return { raw, ms: Math.round(performance.now() - t0), source, chunks: parts.length };
+}
+
+/** Cloud only. Receives the placeholder text, never the original. */
+export async function askCloud(task, maskedText) {
+  const t0 = performance.now();
+  const r = await cloudModel().generateContent(`${task.trim()}\n\n---\n${maskedText}`);
+  return { text: r.response.text(), ms: Math.round(performance.now() - t0), source: r.response.inferenceSource };
+}
