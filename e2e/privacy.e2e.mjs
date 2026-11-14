@@ -63,8 +63,11 @@ const fail = (msg) => { failures++; console.log("FAIL", msg); };
 const pass = (msg) => console.log("ok  ", msg);
 try {
   const id = await browser.installExtension(new URL("../dist", import.meta.url).pathname);
+  const narrow = process.argv.includes("--narrow");
+  await browser.waitForTarget((t) => t.url().endsWith(`${id}/panel.html`), { timeout: 5000 })
+    .then(() => pass("installing opens Cloak in a tab"), async () => fail(`no Cloak tab after install: ${(await browser.pages()).map((p) => p.url()).join(", ")}`));
   const page = await browser.newPage();
-  await page.setViewport({ width: 420, height: 900 });
+  await page.setViewport({ width: narrow ? 420 : 1280, height: 900 });
   const startDownload = process.argv.includes("--download");
   if (useFake) await page.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES, startDownload ? "downloadable" : "available");
   if (process.argv.includes("--dark")) await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
@@ -121,6 +124,17 @@ try {
     (!g.appHidden && !g.inert && g.gateHidden) ? pass("model already on device: app open") : fail(`app locked although model is available: ${JSON.stringify(g)}`);
   }
 
+  // Side by side on a wide window: original on the left, cloud version on the right, same top and height.
+  if (!narrow && (useFake ? !startDownload || true : false)) {
+    await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, SAMPLES[0].text.repeat(4));
+    const L = await page.evaluate(() => {
+      const a = document.getElementById("text").getBoundingClientRect(), b = document.getElementById("preview").getBoundingClientRect();
+      return { aRight: a.right, bLeft: b.left, topDiff: Math.abs(a.top - b.top), aH: a.height, bH: b.height, scrollH: document.getElementById("text").scrollHeight, clientH: document.getElementById("text").clientHeight };
+    });
+    (L.bLeft > L.aRight && L.topDiff < 1 && Math.abs(L.aH - L.bH) < 2 && L.scrollH <= L.clientH + 2)
+      ? pass(`side by side: same top, same height (${Math.round(L.aH)}px), text box shows all text without inner scrolling`)
+      : fail(`layout: ${JSON.stringify(L)}`);
+  }
   for (const s of SAMPLES) {
     await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, s.text);
     await wait(() => !document.getElementById("ask").disabled || /NOT checked/.test(document.getElementById("checks").textContent));

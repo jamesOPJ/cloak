@@ -78,7 +78,7 @@ function renderPreview() {
   if (!S.text.trim()) {
     box.replaceChildren();
     box.classList.add("empty");
-    box.textContent = "Paste text above to see the private version.";
+    box.textContent = "Paste your text to see the private version.";
   } else {
     box.classList.remove("empty");
     renderMasked(box, S.masked);
@@ -338,6 +338,16 @@ function render() {
   $("counts").textContent = S.text.trim() ? `${S.map.size} hidden` : "";
 }
 
+// ---------- layout: the text box grows with its content and the preview keeps the same height ----------
+function autosize() {
+  const t = $("text");
+  t.style.height = "auto";
+  const h = `${Math.max(360, t.scrollHeight + 2)}px`;
+  t.style.height = h;
+  $("preview").style.minHeight = h;
+}
+addEventListener("resize", autosize);
+
 // ---------- on-device name check ----------
 function docParts() {
   return [S.text, S.taskMode === "custom" ? S.task : ""].filter((p) => p.trim());
@@ -563,7 +573,7 @@ async function loadRules() {
 }
 
 // ---------- wiring ----------
-$("text").addEventListener("input", onInputChange);
+$("text").addEventListener("input", () => { autosize(); onInputChange(); });
 $("task").addEventListener("input", onInputChange);
 function choose(btn) {
   for (const b of $("presets").querySelectorAll("button")) b.setAttribute("aria-checked", String(b === btn));
@@ -687,6 +697,7 @@ addEventListener("offline", net);
 
 AI.init();
 choose($("presets").querySelector("button"));
+autosize();
 if (PREVIEW) {
   S.device = PREVIEW;
   S.progress = PREVIEW === "downloading" ? 0.42 : null;

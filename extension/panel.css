@@ -160,3 +160,29 @@ footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 10px 0 4p
 .iconbtn:hover { border-color: var(--muted); }
 .hidechip { position: absolute; z-index: 9; background: var(--navy); color: var(--navy-ink); border: 0; border-radius: 6px;
   padding: 3px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+
+/* ---------- full-page, side-by-side layout ---------- */
+body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 880px) {
+  .cols { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  body { padding: 0 14px 16px; }
+}
+/* Identical type and box in both columns, so the same sentence sits at the same height on both sides. */
+#text, .preview {
+  font: 15px/1.8 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  padding: 14px 16px; min-height: 360px; border-radius: var(--radius);
+}
+#text { resize: none; overflow: hidden; } /* grows with its content (panel.js), so both columns scroll together */
+.ph { font: 600 12px/1.5 var(--mono); }
+.label .fine { font-weight: 400; }
+.askarea { max-width: 760px; margin: 8px auto 0; }
+#result .card { height: 100%; }
+#result .resulthead .label { margin: 0; }
+.answer.raw { font: inherit; white-space: pre-wrap; background: transparent; padding: 0; margin: 0; color: var(--muted); }
+.gate { max-width: 560px; margin: 0 auto; }
+.cols > .step > .label { min-height: 30px; } /* both column headers the same height, so the boxes start level */
+.top2 { grid-template-areas: "text prev" "checks side"; row-gap: 0; }
+.a-text { grid-area: text; } .a-prev { grid-area: prev; } .a-side { grid-area: side; } .a-checks { grid-area: checks; }
+.top2 > .step { margin-bottom: 0; }
+@media (max-width: 880px) { .top2 { grid-template-areas: "text" "prev" "side" "checks"; } }

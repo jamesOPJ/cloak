@@ -26,35 +26,41 @@
 <div id="app" hidden inert>
 
 <main>
-  <section class="step">
-    <label for="text" class="label"><b>1</b> Your text</label>
-    <textarea id="text" rows="7" placeholder="Paste an email, note or ticket. It stays on this computer."></textarea>
-  </section>
+  <div class="cols top2">
+    <section class="step a-text">
+      <label for="text" class="label"><b>1</b> Your text <span class="fine">stays on this computer</span></label>
+      <textarea id="text" placeholder="Paste an email, note or ticket."></textarea>
+    </section>
 
-  <section class="step">
-    <div class="label spread"><span><b>2</b> What the cloud will see</span>
-      <button id="copyprev" class="ghost small" disabled title="Copy exactly what the cloud would receive">Copy</button></div>
-    <div id="preview" class="preview empty" aria-live="polite">Paste text above to see the private version.</div>
-    <div class="tools">
-      <span class="toolbtns">
-        <button id="rulesbtn" class="ghost" aria-expanded="false" aria-controls="rules">Your rules</button>
-        <span class="fine">Tip: select any text above to hide it.</span>
-      </span>
-      <span id="counts" class="fine"></span>
-    </div>
-    <div id="rules" class="card rules" hidden>
-      <div class="rulehead">
-        <b>Your rules</b>
-        <p class="fine">Words you always want replaced, and what the cloud should see instead.
-          Upper/lower case doesn't matter. Saved only in Chrome on this computer.</p>
+    <section class="step a-prev">
+      <div class="label spread"><span><b>2</b> What the cloud will see</span>
+        <button id="copyprev" class="ghost small" disabled title="Copy exactly what the cloud would receive">Copy</button></div>
+      <div id="preview" class="preview empty" aria-live="polite">Paste your text to see the private version.</div>
+    </section>
+
+    <div class="a-side">
+      <div class="tools">
+        <span class="toolbtns">
+          <button id="rulesbtn" class="ghost" aria-expanded="false" aria-controls="rules">Your rules</button>
+          <span class="fine">Tip: select any text above to hide it.</span>
+        </span>
+        <span id="counts" class="fine"></span>
       </div>
-      <div id="rulelist"></div>
-      <button id="addrule" class="ghost">+ Add a rule</button>
+      <div id="rules" class="card rules" hidden>
+        <div class="rulehead">
+          <b>Your rules</b>
+          <p class="fine">Words you always want replaced, and what the cloud should see instead.
+            Upper/lower case doesn't matter. Saved only in Chrome on this computer.</p>
+        </div>
+        <div id="rulelist"></div>
+        <button id="addrule" class="ghost">+ Add a rule</button>
+      </div>
     </div>
-    <ul id="checks" class="checks"></ul>
-  </section>
 
-  <section class="step">
+    <ul id="checks" class="checks a-checks"></ul>
+  </div>
+
+  <section class="step askarea">
     <div class="label" id="tasklabel"><b>3</b> Ask the cloud to…</div>
     <div class="chips choose" id="presets" role="radiogroup" aria-labelledby="tasklabel">
       <button role="radio" data-task="Rewrite this to be shorter and more polite." data-verb="Rewrite politely">Rewrite politely</button>
@@ -67,19 +73,25 @@
       <input id="task" type="text" placeholder="e.g. Turn this into a formal letter to the client" autocomplete="off" aria-label="Custom instruction">
       <p class="fine sentas">Sent as: <span id="taskpreview" class="inlineprev"></span></p>
     </div>
-  </section>
-
-  <section class="step">
     <label id="confirmwrap" class="confirm" hidden><input type="checkbox" id="confirm"> <span id="confirmtext"></span></label>
     <button id="ask" class="primary wide" disabled>Ask cloud Gemini</button>
     <p id="asknote" class="fine center"></p>
-    <div id="result" class="card result" hidden>
-      <div class="resulthead">
-        <span id="resultmeta" class="fine"></span>
-        <button id="copy" class="ghost small">Copy</button>
+  </section>
+
+  <section id="result" class="step" hidden>
+    <div class="cols">
+      <div class="card">
+        <div class="resulthead">
+          <span class="label"><b>4</b> Answer, restored on this computer</span>
+          <button id="copy" class="ghost small">Copy</button>
+        </div>
+        <div id="answer" class="answer"></div>
+        <p id="resultmeta" class="fine"></p>
       </div>
-      <div id="answer" class="answer"></div>
-      <details id="rawwrap"><summary>Exactly what the cloud returned</summary><pre id="raw"></pre></details>
+      <div class="card">
+        <div class="resulthead"><span class="label sub">What the cloud returned</span></div>
+        <pre id="raw" class="answer raw"></pre>
+      </div>
     </div>
   </section>
 </main>
