@@ -16,7 +16,7 @@ const IDEAL_NAMES = {
   "Purchasing email": "TYPE: PERSON, Zhihao\nTYPE: ORG, Chengguang Semiconductor\nTYPE: ORG, HR Division\nTYPE: ADDRESS, Ext. 2216 | zhihao.lin@hengyuan.example\nTYPE: PERSON, Mei Chen\nTYPE: ORG, Hengyuan Electronics",
   // What Nano found in the user's run (it found full names but not "Dear Yi-Wen,").
   "HR letter": "ORG: Hengyuan Technology Co., Ltd\nPERSON: Yi-Wen Chen\nADDRESS: 4F, No. 6, Lane 188, Sec. 1, Wenhua Rd., Banqiao Dist., New Taipei City\n" +
-    "ORG: Shuguang Commercial Bank, Banqiao Branch\nPERSON: Chen, Yi-Wen\nORG: Taipei Heng-An Hospital\nORG: Chengguang Semiconductor\nPERSON: Chih-Hao Lin",
+    "ORG: Shuguang Commercial Bank, Banqiao Branch\nPERSON: Chen, Yi-Wen\nORG: Taipei Heng-An Hospital\nORG: Chengguang Semiconductor\nPERSON: Chih-Hao Lin\nORG: Project Blue Whale",
 };
 
 function pipeline(text, modelRaw) {
@@ -241,4 +241,32 @@ test("wordDiff marks removed words on the left and new words on the right; punct
   assert.ok(d.kept > 0.5);
   assert.ok(wordDiff("a b c", "x y z").kept === 0);
   assert.equal(wordDiff("w ".repeat(2000), "w"), null);
+});
+
+test("over-masking: no rule ever hides an ordinary English word ('password the first time' hid every 'the')", () => {
+  const COMMON = /^(the|a|an|and|or|of|to|in|on|at|for|with|by|from|your|you|we|it|is|be|this|that|first|time|log|wisely|google)$/i;
+  for (const s of SAMPLES) {
+    const bad = ruleSpans(s.text).filter((r) => COMMON.test(r.text));
+    assert.deepEqual(bad.map((b) => `${b.type}:${b.text}`), [], s.name);
+  }
+  const prose = "Please change this password the first time you log in. Use your PIN wisely. Please login with Google.";
+  assert.deepEqual(ruleSpans(prose), []);
+  const kv = "CVV 731 / Password: hunter2 / PIN 4321 / Username: hy_yiwen.chen / Login: mei";
+  assert.deepEqual([...new Set(ruleSpans(kv).map((r) => r.text))].sort(), ["4321", "731", "hunter2", "hy_yiwen.chen", "mei"].sort());
+});
+
+test("over-masking: the full letter keeps ordinary words visible", () => {
+  const s = SAMPLES.find((x) => x.name === "HR letter");
+  const { masked } = pipeline(s.text, IDEAL_NAMES["HR letter"]);
+  for (const w of [" the first time", "announce the deal", "Under the Securities", "contact the HR Division"]) assert.ok(masked.includes(w), w);
+});
+
+test("wordDiff on a heavy rewrite: lone stop-words matched far apart don't count as kept", () => {
+  const d = wordDiff("The cat sat on the mat today near the window.", "Today the dog ran to the park and sat on a bench by the river.");
+  const keptB = d.b.filter((x) => /\S/.test(x.t) && !x.changed).map((x) => x.t.toLowerCase().replace(/[.,]/g, ""));
+  for (const w of keptB) assert.ok(!["the", "to", "on", "a", "and", "by"].includes(w), `stop-word kept: ${w} in ${JSON.stringify(keptB)}`);
+  assert.equal(d.light, false);
+  const g = wordDiff("Please call me tomorow about the the contract , thank you.", "Please call me tomorrow about the contract, thank you.");
+  assert.equal(g.light, true);
+  assert.deepEqual(g.b.filter((x) => x.changed).map((x) => x.t), ["tomorrow"]);
 });

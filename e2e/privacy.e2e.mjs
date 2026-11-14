@@ -24,7 +24,7 @@ const FAKE_ANSWERS = {
   "Purchasing email": "TYPE: PERSON, Zhihao\nTYPE: ORG, Chengguang Semiconductor\nTYPE: ORG, HR Division\nTYPE: ADDRESS, Ext. 2216 | zhihao.lin@hengyuan.example\nTYPE: PERSON, Mei Chen\nTYPE: ORG, Hengyuan Electronics",
   // what Nano found in the user's own test letter: full names only, no "Dear Yi-Wen"
   "HR letter": "ORG: Hengyuan Technology Co., Ltd\nPERSON: Yi-Wen Chen\nADDRESS: 4F, No. 6, Lane 188, Sec. 1, Wenhua Rd., Banqiao Dist., New Taipei City\n" +
-    "ORG: Shuguang Commercial Bank, Banqiao Branch\nPERSON: Chen, Yi-Wen\nORG: Taipei Heng-An Hospital\nORG: Chengguang Semiconductor\nPERSON: Chih-Hao Lin",
+    "ORG: Shuguang Commercial Bank, Banqiao Branch\nPERSON: Chen, Yi-Wen\nORG: Taipei Heng-An Hospital\nORG: Chengguang Semiconductor\nPERSON: Chih-Hao Lin\nORG: Project Blue Whale",
 };
 
 function fakeLanguageModel(answers, samples, startState) {
@@ -354,8 +354,8 @@ try {
   await wait(() => /Fix grammar/.test(document.getElementById("anslabel").textContent) && document.getElementById("answer").textContent.length > 10, null, 90000)
     .catch(() => {});
   const diff = await page.evaluate(() => ({ add: document.querySelectorAll("#answer .add").length, del: document.querySelectorAll("#ansorig .del").length,
-    note: document.getElementById("diffnote").checkVisibility(), answer: document.getElementById("answer").textContent }));
-  (diff.add > 0 && diff.del > 0 && !diff.note)
+    note: document.getElementById("diffnote").textContent, answer: document.getElementById("answer").textContent }));
+  (diff.add > 0 && diff.del > 0 && /Kept about \d+%/.test(diff.note))
     ? pass(`grammar fix highlighted: ${diff.del} removed (red), ${diff.add} added (green): "${diff.answer.slice(0, 70)}"`)
     : fail(`no change highlights: ${JSON.stringify(diff)}`);
   if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-answer.png"), fullPage: true });

@@ -9,8 +9,19 @@ export const TYPES = ["PERSON", "ORG", "EMAIL", "PHONE", "MONEY", "ACCOUNT", "ID
 // Fixed-format detectors: cheap, deterministic, never leave the device.
 // LABEL(...) matches "Password: x", "**Password:** x", "Password - x", "CVV 731": markdown bold/italics
 // between the label and the value broke the first version of these rules on a real letter.
-const LABEL = (words) => `(?<=\\b(?:${words})\\.?\\s*(?:\\*\\*|__|\\*|_)?\\s*[:#\\-–]?\\s*(?:\\*\\*|__|\\*|_)?\\s*)`;
+const MD = "(?:\\*\\*|__|\\*|_)?";
+// Separator optional: only for values with a strict shape (digits, dates), e.g. "CVV 731", "Ext. 2216".
+const LABEL = (words) => `(?<=\\b(?:${words})\\.?\\s*${MD}\\s*[:#\\-–]?\\s*${MD}\\s*)`;
+// Separator required: for free-form values. Without it, prose like "change this password the first time"
+// turned "the" into a password and hid every "the" in a real letter.
+const LABEL_SEP = (words) => `(?<=\\b(?:${words})\\.?\\s*${MD}\\s*[:=]\\s*${MD}\\s*)`;
 const MONTH = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?";
+const SECRET_WORDS = "(?:Temporary |Temp |One-time |New )?(?:Password|Passcode|Passphrase|PIN|CVV2?|CVC|Security Code|API Key|" +
+  "Secret(?: Key)?|Access (?:Token|Code)|Token|OTP)";
+const ID_WORDS = "National ID(?: No| Number)?|ID (?:No|Number|Card)|Passport(?: No| Number)?|SSN|Social Security(?: No| Number)?|" +
+  "Employee ID|Staff ID|Member(?:ship)? (?:No|ID|Number)|Policy (?:No|Number)|Account (?:No|Number)|Acct(?: No)?|" +
+  "(?:Medical )?Record (?:No|Number)|MRN|Ref(?:erence)? (?:No|Number)|Case (?:No|Number)|Invoice (?:No|Number)|" +
+  "Order (?:No|Number)|Contract (?:No|Number)|Tax ID|VAT (?:No|Number)|License (?:No|Number)|Username|User ?name|User ID|Login";
 const RULES = [
   ["EMAIL", /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g],
   ["PHONE", /(?:\+?\d{1,2}[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g],
@@ -22,14 +33,12 @@ const RULES = [
   ["ACCOUNT", /(?<=\b(?:ending(?: in)?|ends in|last four(?: digits)?)\s+)\d{4}\b/gi],
   ["ACCOUNT", new RegExp(LABEL("Expiry|Expires|Exp|Expiration(?: Date)?|Valid Thru|Valid Through") + "\\d{1,2}\\s?\\/\\s?\\d{2,4}", "gi")],
   // credentials: the value right after the label, including `backticked` values
-  ["SECRET", new RegExp(LABEL("(?:Temporary |Temp |One-time |New )?(?:Password|Passcode|Passphrase|PIN|CVV2?|CVC|Security Code|API Key|Secret(?: Key)?|Access (?:Token|Code)|Token|OTP)") + "(?:`[^`\\n]+`|[^\\s`]+)", "gi")],
+  ["SECRET", new RegExp(LABEL_SEP(SECRET_WORDS) + "(?:`[^`\\n]+`|[^\\s`]+)", "gi")],
+  ["SECRET", new RegExp(LABEL(SECRET_WORDS) + "(?:`[^`\\n]+`|(?=[^\\s`]*\\d)[^\\s`]{3,})", "gi")], // "CVV 731", "PIN 4321"
   ["ID", /\b[A-Z]{1,4}-\d{3,}(?:-\d+)*\b|\b[A-Z]{2,4}-\d{3}-\d{3,}\b/g],
   ["ID", /(?<=\b(?:MRN|SSN|ID|No\.|number|#)\s*:?\s*)[A-Z0-9][A-Z0-9-]{3,}\b/g],
-  ["ID", new RegExp(LABEL("National ID(?: No| Number)?|ID (?:No|Number|Card)|Passport(?: No| Number)?|SSN|Social Security(?: No| Number)?|" +
-    "Employee ID|Staff ID|Member(?:ship)? (?:No|ID|Number)|Policy (?:No|Number)|Account (?:No|Number)|Acct(?: No)?|" +
-    "(?:Medical )?Record (?:No|Number)|MRN|Ref(?:erence)? (?:No|Number)|Case (?:No|Number)|Invoice (?:No|Number)|" +
-    "Order (?:No|Number)|Contract (?:No|Number)|Tax ID|VAT (?:No|Number)|License (?:No|Number)|Username|User ?name|User ID|Login") +
-    "[A-Za-z0-9][\\w.@-]{2,}[A-Za-z0-9]", "gi")],
+  ["ID", new RegExp(LABEL_SEP(ID_WORDS) + "[A-Za-z0-9][\\w.@-]*[A-Za-z0-9]", "gi")],
+  ["ID", new RegExp(LABEL(ID_WORDS) + "(?=[\\w.@-]*\\d)[A-Za-z0-9][\\w.@-]{2,}[A-Za-z0-9]", "gi")], // no separator: needs a digit
   ["ADDRESS", /\b\d{1,5}\s+(?:[A-Z][a-z]+\s){1,3}(?:Ave|Avenue|St|Street|Rd|Road|Blvd|Lane|Ln|Dr|Drive|Way|Court|Ct)\b\.?(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)*)?(?:,\s*[A-Z]{2}\s+\d{5})?/g],
   ["DOB", new RegExp(LABEL("DOB|D\\.O\\.B|Date of Birth|Birth ?Date|Birthday|Born(?: on)?") +
     `(?:${MONTH}\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+${MONTH}\\s+\\d{4}|\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})`, "gi")],
@@ -348,6 +357,9 @@ export function isGeneric(t) {
 }
 
 // ---------- what changed between the original and the answer (word level, like track changes) ----------
+const STOP = new Set(("the a an and or but of to in on at for with by from as into onto upon about over under your you yours we our us " +
+  "it its is are was were be been being will would can could shall should may might must this that these those there here " +
+  "please thank thanks if any all each also not no so than then very just more most such have has had do does did").split(" "));
 const normWord = (t) => t.replace(/^[*_"'“”‘’(\[]+|[*_"'“”‘’)\].,;:!?]+$/g, "").toLowerCase();
 // Returns token lists for both texts with `changed` flags, plus the share of words kept.
 // Returns null for very long texts (the comparison is quadratic).
@@ -363,12 +375,27 @@ export function wordDiff(a, b, maxWords = 1500) {
   for (let i = n - 1; i >= 0; i--)
     for (let j = m - 1; j >= 0; j--)
       dp[i * W + j] = na[i] === nb[j] ? dp[(i + 1) * W + j + 1] + 1 : Math.max(dp[(i + 1) * W + j], dp[i * W + j + 1]);
-  const keepA = new Set(), keepB = new Set();
+  const pairs = []; // matched word positions [i in wa, j in wb]
   for (let i = 0, j = 0; i < n && j < m;) {
-    if (na[i] === nb[j]) { keepA.add(wa[i]); keepB.add(wb[j]); i++; j++; }
+    if (na[i] === nb[j]) { pairs.push([i, j]); i++; j++; }
     else if (dp[(i + 1) * W + j] >= dp[i * W + j + 1]) i++;
     else j++;
   }
+  const rawKept = pairs.length / Math.max(1, Math.max(n, m));
+  // Heavy rewrites: a lone "the"/"your" matched far away is noise and makes the highlight look speckled.
+  // Keep a matched run only if it is 3+ words long or contains a meaningful word. Light edits stay exact.
+  let kept = pairs;
+  if (rawKept < 0.7) {
+    kept = [];
+    for (let k = 0; k < pairs.length;) {
+      let e = k + 1;
+      while (e < pairs.length && pairs[e][0] === pairs[e - 1][0] + 1 && pairs[e][1] === pairs[e - 1][1] + 1) e++;
+      const run = pairs.slice(k, e);
+      if (run.length >= 3 || run.some(([i]) => na[i].length >= 4 && !STOP.has(na[i]))) kept.push(...run);
+      k = e;
+    }
+  }
+  const keepA = new Set(kept.map(([i]) => wa[i])), keepB = new Set(kept.map(([, j]) => wb[j]));
   const mark = (tokens, keep) => tokens.map((t, i) => ({ t, changed: /\S/.test(t) && !keep.has(i) }));
-  return { a: mark(ta, keepA), b: mark(tb, keepB), kept: keepB.size / Math.max(1, Math.max(n, m)) };
+  return { a: mark(ta, keepA), b: mark(tb, keepB), kept: kept.length / Math.max(1, Math.max(n, m)), light: rawKept >= 0.7 };
 }

@@ -26,7 +26,7 @@ export const SAMPLES = [
     expected: ["Zhihao", "Chengguang Semiconductor", "2216", "zhihao.lin@hengyuan.example", "Mei Chen", "Hengyuan Electronics"],
   },
   {
-    // The user's own stress test on a real Mac (11-14), trimmed. Fictional data. Markdown bold breaks naive label rules.
+    // The user's own stress test on a real Mac (11-14), complete. Fictional data. Markdown bold breaks naive label rules.
     name: "HR letter",
     text: `**[CONFIDENTIAL — ADDRESSEE ONLY]**
 
@@ -42,25 +42,41 @@ Ref. No.: HR-1151114-027
 **Mobile:** +886 938-271-604
 **Email:** yiwen.chen@hengyuan.example
 
+**Subject:** 2027 Compensation Adjustment, Sick Leave Approval, and "Project Blue Whale" Confidentiality Notice
+
 Dear Yi-Wen,
 
-Starting January 1, 2027, your monthly base salary will rise from NT$78,500 to **NT$86,300**.
+Thank you for your contributions to R&D Department II this year. The Compensation Committee reviewed your case on November 6. Its decisions are below.
+
+**1. Salary Adjustment**
+Starting January 1, 2027, your monthly base salary will rise from NT$78,500 to **NT$86,300**. Your annual performance bonus of **NT$214,000** will be paid into your payroll account on February 10, 2027:
 - Bank: Shuguang Commercial Bank, Banqiao Branch
 - Account No.: 2073-881-504621
 - Account Holder: Chen, Yi-Wen
 
-We have approved the medical certificate you submitted on October 28 (Taipei Heng-An Hospital, Medical Record No. 0047815532).
+You will also receive 3,200 restricted shares, vesting over three years.
+
+**2. Sick Leave Approval**
+We have approved the medical certificate you submitted on October 28 (Taipei Heng-An Hospital, Medical Record No. 0047815532; diagnosis: lumbar disc herniation, ICD-10 M51.26). You are granted 14 days of paid occupational sick leave at full salary.
 
 **3. Corporate Travel Card**
+Your new card has been issued:
 - Card Number: 5555 5555 5555 4444
 - Expiry: 08/29
 - CVV: 731
+- Monthly Limit: NT$150,000
 
 **4. System Access**
+Your VPN account is now active:
 - Username: hy_yiwen.chen
 - Temporary Password: \`Hy@2026!Blue#47\`
 
-The Company is negotiating to acquire Chengguang Semiconductor. Your signed Non-Disclosure Agreement is No. NDA-2026-0912.
+Please change this password the first time you log in.
+
+**5. Project Blue Whale — Confidentiality Reminder**
+You have been named a core member of Project Blue Whale. The Company is negotiating to acquire Chengguang Semiconductor. The preliminary offer is **NT$62.5 per share, about NT$3.84 billion in total**, and we plan to announce the deal in March 2027. This is material non-public information. Under the Securities and Exchange Act, you must not disclose it or trade in any related securities. Your signed Non-Disclosure Agreement is No. NDA-2026-0912.
+
+If you have any questions, please contact the HR Division.
 
 Sincerely,
 
@@ -70,6 +86,7 @@ Ext. 2216 | zhihao.lin@hengyuan.example`,
     expected: ["Hengyuan Technology", "HR-1151114-027", "Yi-Wen", "HY-20190347", "F268315479", "March 22, 1990", "Lane 188",
       "938-271-604", "yiwen.chen@hengyuan.example", "78,500", "86,300", "Shuguang Commercial Bank", "2073-881-504621", "Taipei Heng-An Hospital",
       "0047815532", "5555 5555 5555 4444", "08/29", "731", "hy_yiwen.chen", "Hy@2026!Blue#47", "Chengguang Semiconductor",
-      "NDA-2026-0912", "Chih-Hao Lin", "2216", "zhihao.lin@hengyuan.example"],
+      "NDA-2026-0912", "Chih-Hao Lin", "2216", "zhihao.lin@hengyuan.example", "214,000", "150,000", "62.5", "3.84 billion",
+      "Project Blue Whale"],
   },
 ];

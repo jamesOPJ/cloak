@@ -460,8 +460,10 @@ async function ask() {
     paint($("ansorig"), d ? d.a : [{ t: original, changed: false }], "del");
     paint($("answer"), d ? d.b : [{ t: restored, changed: false }], "add");
     const mostlyNew = !d || d.kept < 0.3;
-    $("diffnote").hidden = !mostlyNew;
-    $("diffnote").textContent = !d ? "Too long to highlight the changes." : "The answer is mostly new text, so changes are not highlighted.";
+    $("diffnote").hidden = false;
+    $("diffnote").textContent = !d ? "Too long to highlight the changes."
+      : mostlyNew ? "The answer is mostly new text, so changes are not highlighted."
+      : `Kept about ${Math.round(d.kept * 100)}% of your wording. Green = new in the answer, red = removed from your text.`;
     $("showchanges").disabled = mostlyNew;
     document.querySelector(".answers").classList.toggle("nochanges", mostlyNew || !$("showchanges").checked);
     $("anslabel").textContent = `Answer — ${action}`;
