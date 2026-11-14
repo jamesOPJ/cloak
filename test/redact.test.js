@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
-  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts,
+  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -221,4 +221,12 @@ test("rows: 'Ref. No.' and list numbers like '**1. Salary**' are not split", () 
 test("suggestions ignore headings and form labels from the user's letter", () => {
   const sug = suggestions("**[CONFIDENTIAL — ADDRESSEE ONLY]** **National ID No.:** [ID_3] Medical Record No. **3. Corporate Travel Card** **4. System Access** Please ask Mei Chen.");
   assert.deepEqual(sug, ["Mei Chen"]);
+});
+
+test("generic model spans are dropped ('The Company'), real names are kept", () => {
+  assert.equal(isGeneric("Company"), true);
+  assert.equal(isGeneric("the Company"), true);
+  assert.equal(isGeneric("HR Division"), true);
+  assert.equal(isGeneric("Chengguang Semiconductor"), false);
+  assert.equal(isGeneric("R&D Department II"), false);
 });

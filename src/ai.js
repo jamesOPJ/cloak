@@ -135,6 +135,7 @@ export async function findNames(text, onChunk) {
   const parts = chunks(text);
   const t0 = performance.now();
   let raw = "", source = "on_device";
+  onChunk?.(0, parts.length);
   for (let i = 0; i < parts.length; i++) {
     const r = await onDevice(() => localModel().generateContent(cfg("names_prompt").replace("{text}", parts[i])));
     raw += r.response.text() + "\n";

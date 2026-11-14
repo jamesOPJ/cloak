@@ -2,7 +2,7 @@ import * as AI from "./ai.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
-  alignedRows, rowRanges, nameParts,
+  alignedRows, rowRanges, nameParts, isGeneric,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -149,16 +149,16 @@ function renderMasked(box, maskedPart) {
       const by = S.byText.get(original) || "rule";
       box.append(el("button", {
         class: "ph", dataset: { by },
-        title: `Hidden: "${original}" — found by ${BY_LABEL[by]}. Click to show it to the cloud instead.`,
-        onclick: () => { S.revealed.add(original); recompute(); },
+        title: `Hidden — found by ${BY_LABEL[by]}. Click to see what it hides.`,
+        onclick: (e) => openReveal([original], m[0], by, e.target.getBoundingClientRect()),
       }, m[0]));
     } else {
       const variants = [...new Set(allSpans().filter((c) => c.label === m[0]).map((c) => c.text))];
       const fromRule = S.custom.some((c) => c.label === m[0]);
       box.append(el("button", {
         class: "ph custom", dataset: { by: fromRule ? "custom" : "you" },
-        title: `${fromRule ? "Your rule" : "This text only"}: "${variants.join('", "')}" → "${m[0]}". Click to send the real word instead.`,
-        onclick: () => { for (const v of variants) S.revealed.add(v); recompute(); },
+        title: `${fromRule ? "Your rule" : "This text only"}. Click to see what it hides.`,
+        onclick: (e) => openReveal(variants, m[0], fromRule ? "custom" : "you", e.target.getBoundingClientRect()),
       }, m[0]));
     }
     last = m.index + m[0].length;
@@ -185,7 +185,8 @@ function renderChecks() {
 
   const n = S.names, foreign = visibleForeign();
   if (n.state === "running" || n.state === "waiting") {
-    add("busy", "On-device AI:", S.warm ? "checking names…" : "loading (first time ~30 s)…");
+    const prog = n.total > 1 ? ` (part ${Math.min(n.done + 1, n.total)} of ${n.total})` : "";
+    add("busy", "On-device AI:", S.warm ? `checking names…${prog}` : `loading (first time ~30 s)…${prog}`);
   } else if (n.state === "done") {
     add(foreign.length ? "warn" : "ok", "On-device AI:", `${n.count} hidden · ${(n.ms / 1000).toFixed(1)} s${foreign.length ? " · English parts only" : ""}`,
       "Names, companies and addresses found by Gemini Nano inside Chrome. Your text never left this computer.");
@@ -408,8 +409,13 @@ async function runNames() {
   try {
     for (const part of docParts()) {
       if (nameCache.has(part)) continue;
-      const r = await AI.findNames(part);
-      const g = groundSpans(part, parseNameList(r.raw));
+      const r = await AI.findNames(part, (done, total) => {
+        if (seq !== S.seq) return;
+        S.names = { ...S.names, state: "running", done, total };
+        renderChecks();
+      });
+      const g0 = groundSpans(part, parseNameList(r.raw));
+      const g = { ok: g0.ok.filter((x) => !isGeneric(x.text)), invented: g0.invented }; // "The Company" is not a company name
       const repaired = [], fixes = [];
       for (const inv of g.invented) {
         for (const a of repairNearMisses(part, [inv]).filter((x) => !g.ok.some((o) => o.text === x.text))) {
@@ -662,6 +668,31 @@ function closeMenu() {
   document.getSelection()?.removeAllRanges();
 }
 $("menuclose").addEventListener("click", closeMenu);
+
+// ---------- click a placeholder: see what it hides; sending the real value needs a second, explicit click ----------
+let revealValues = [];
+function openReveal(values, label, by, rect) {
+  closeMenu();
+  revealValues = values.filter(Boolean);
+  if (!revealValues.length) return;
+  $("revealtitle").replaceChildren("Hidden as ", el("b", {}, label));
+  $("revealinfo").replaceChildren("Real value: ", el("b", {}, revealValues.map((v) => `“${v}”`).join(", ")),
+    ` · found by ${BY_LABEL[by] || "Cloak"}. Only you can see this; the cloud sees ${label}.`);
+  const m = $("revealmenu");
+  m.hidden = false;
+  const w = m.offsetWidth || 300;
+  m.style.left = `${Math.max(8, Math.min(rect.left + scrollX, innerWidth - w - 8))}px`;
+  m.style.top = `${rect.bottom + scrollY + 6}px`;
+  $("revealkeep").focus();
+}
+function closeReveal() { $("revealmenu").hidden = true; revealValues = []; }
+$("revealclose").addEventListener("click", closeReveal);
+$("revealkeep").addEventListener("click", closeReveal);
+$("revealsend").addEventListener("click", () => {
+  for (const v of revealValues) S.revealed.add(v);
+  closeReveal();
+  recompute();
+});
 const useOwnWord = () => {
   const v = $("menunew").value.trim();
   const err = !v ? "Type the word the cloud should see."
@@ -673,8 +704,11 @@ const useOwnWord = () => {
 };
 $("menuadd").addEventListener("click", useOwnWord);
 $("menunew").addEventListener("keydown", (e) => { if (e.key === "Enter") useOwnWord(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
-document.addEventListener("mousedown", (e) => { if (!$("hidemenu").hidden && !$("hidemenu").contains(e.target)) closeMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); closeReveal(); } });
+document.addEventListener("mousedown", (e) => {
+  if (!$("hidemenu").hidden && !$("hidemenu").contains(e.target)) closeMenu();
+  if (!$("revealmenu").hidden && !$("revealmenu").contains(e.target) && !e.target.closest(".ph")) closeReveal();
+});
 function selectionInPreview() {
   const sel = document.getSelection();
   if (!sel || sel.isCollapsed) return null;

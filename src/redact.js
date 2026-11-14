@@ -340,3 +340,9 @@ export function alignedRows(text, pieces = []) {
     return { orig: text.slice(start, end), masked, para, segs };
   });
 }
+
+// A model span made only of common words ("Company", "HR Division") hides nothing private and reads badly.
+export function isGeneric(t) {
+  const words = String(t).split(/[\s,]+/).filter(Boolean);
+  return words.length > 0 && words.every((w) => NOT_NAME.has(w) || COMMON_WORDS.has(w) || COMMON_CAPS.has(w) || /^[a-z]/.test(w));
+}

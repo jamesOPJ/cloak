@@ -297,6 +297,24 @@ try {
   });
   (copied.got && copied.got.replace(/\n/g, "") === copied.shown && !SAMPLES[0].expected.some((v) => copied.got.includes(v)))
     ? pass("Copy gives exactly the preview box, with no private values") : fail(`copy mismatch: ${JSON.stringify(copied).slice(0, 200)}`);
+  // Clicking a placeholder only shows what it hides; sending the real value needs a second, explicit click.
+  const firstChip = () => page.evaluate(() => { const c = document.querySelector("#rows .pv .ph"); c.click(); return c.textContent; });
+  const label = await firstChip();
+  const rv = await page.evaluate(() => ({ shown: document.getElementById("revealmenu").checkVisibility(),
+    info: document.getElementById("revealinfo").textContent }));
+  const stillHidden = !(await PV()).includes("Margaret");
+  (rv.shown && /Margaret/.test(rv.info) && stillHidden) ? pass(`clicking ${label} shows what it hides without sending it`) : fail(`reveal popover: ${JSON.stringify(rv)}`);
+  await page.evaluate(() => document.getElementById("revealkeep").click());
+  (!(await visible("revealmenu")) && !(await PV()).includes("Margaret")) ? pass("'Keep hidden' keeps it hidden") : fail("'Keep hidden' changed something");
+  await firstChip();
+  await page.evaluate(() => document.getElementById("revealsend").click());
+  await settle();
+  const afterSend = await PV();
+  const checksNow = await page.$eval("#checks", (e) => e.textContent);
+  (afterSend.includes("Margaret") && /Sent as-is: 1/.test(checksNow)) ? pass("'Send the real value' reveals it, and the checks say so") : fail(`reveal failed: ${checksNow}`);
+  await page.evaluate(() => document.querySelector("#rows .revealed").click());
+  await settle();
+  !(await PV()).includes("Margaret") ? pass("clicking a revealed value hides it again") : fail("could not hide again");
   await setText(MIXED); await settle();
 
   // A custom instruction can contain private data too; it must be protected like the text.
