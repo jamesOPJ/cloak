@@ -346,3 +346,29 @@ export function isGeneric(t) {
   const words = String(t).split(/[\s,]+/).filter(Boolean);
   return words.length > 0 && words.every((w) => NOT_NAME.has(w) || COMMON_WORDS.has(w) || COMMON_CAPS.has(w) || /^[a-z]/.test(w));
 }
+
+// ---------- what changed between the original and the answer (word level, like track changes) ----------
+const normWord = (t) => t.replace(/^[*_"'“”‘’(\[]+|[*_"'“”‘’)\].,;:!?]+$/g, "").toLowerCase();
+// Returns token lists for both texts with `changed` flags, plus the share of words kept.
+// Returns null for very long texts (the comparison is quadratic).
+export function wordDiff(a, b, maxWords = 1500) {
+  const ta = String(a).match(/\S+|\s+/g) || [], tb = String(b).match(/\S+|\s+/g) || [];
+  const wa = [], wb = [];
+  ta.forEach((t, i) => { if (/\S/.test(t)) wa.push(i); });
+  tb.forEach((t, i) => { if (/\S/.test(t)) wb.push(i); });
+  const n = wa.length, m = wb.length;
+  if (n > maxWords || m > maxWords) return null;
+  const na = wa.map((i) => normWord(ta[i])), nb = wb.map((i) => normWord(tb[i]));
+  const W = m + 1, dp = new Uint16Array((n + 1) * W);
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      dp[i * W + j] = na[i] === nb[j] ? dp[(i + 1) * W + j + 1] + 1 : Math.max(dp[(i + 1) * W + j], dp[i * W + j + 1]);
+  const keepA = new Set(), keepB = new Set();
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (na[i] === nb[j]) { keepA.add(wa[i]); keepB.add(wb[j]); i++; j++; }
+    else if (dp[(i + 1) * W + j] >= dp[i * W + j + 1]) i++;
+    else j++;
+  }
+  const mark = (tokens, keep) => tokens.map((t, i) => ({ t, changed: /\S/.test(t) && !keep.has(i) }));
+  return { a: mark(ta, keepA), b: mark(tb, keepB), kept: keepB.size / Math.max(1, Math.max(n, m)) };
+}

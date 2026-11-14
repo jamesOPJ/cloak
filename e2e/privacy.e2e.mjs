@@ -342,6 +342,23 @@ try {
     const inRaw = SAMPLES[3].expected.filter((v) => raw.includes(v));
     if (useFake) (inRaw.length ? fail(`cloud reply contains real values: ${inRaw}`) : pass("cloud reply contains placeholders only"));
   }
+  // Step 4 shows your original next to the answer.
+  const ansOrig = await page.$eval("#ansorig", (e) => e.textContent);
+  ansOrig === MIXED ? pass("step 4 left column is your original text") : fail("step 4 left column is not the original");
+  // A small grammar fix must show what changed: removed words red on the left, new words green on the right.
+  await setText("Please call me tomorow about the the contract , thank you.");
+  await settle();
+  await page.evaluate(() => [...document.querySelectorAll("#presets button")].find((b) => b.dataset.verb === "Fix grammar").click());
+  await wait(() => !document.getElementById("ask").disabled, null, 30000);
+  await page.evaluate(() => document.getElementById("ask").click());
+  await wait(() => /Fix grammar/.test(document.getElementById("anslabel").textContent) && document.getElementById("answer").textContent.length > 10, null, 90000)
+    .catch(() => {});
+  const diff = await page.evaluate(() => ({ add: document.querySelectorAll("#answer .add").length, del: document.querySelectorAll("#ansorig .del").length,
+    note: document.getElementById("diffnote").checkVisibility(), answer: document.getElementById("answer").textContent }));
+  (diff.add > 0 && diff.del > 0 && !diff.note)
+    ? pass(`grammar fix highlighted: ${diff.del} removed (red), ${diff.add} added (green): "${diff.answer.slice(0, 70)}"`)
+    : fail(`no change highlights: ${JSON.stringify(diff)}`);
+  if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-answer.png"), fullPage: true });
   const sent = bodies.slice(before).filter((b) => /generateContent|generativelanguage|firebasevertexai/.test(b.url));
   if (!sent.length) fail("no cloud request was captured");
 

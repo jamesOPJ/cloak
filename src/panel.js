@@ -2,7 +2,7 @@ import * as AI from "./ai.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
-  alignedRows, rowRanges, nameParts, isGeneric,
+  alignedRows, nameParts, isGeneric, wordDiff,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -445,37 +445,27 @@ async function runNames() {
 // ---------- cloud ----------
 async function ask() {
   if (S.splitError) return;
-  const masked = S.masked, map = new Map(S.map), noRestore = new Set(S.noRestore);
+  const masked = S.masked, map = new Map(S.map), noRestore = new Set(S.noRestore), original = S.text;
   const task = (S.taskMode === "custom" ? S.maskedTask : S.task).trim();
+  const action = S.taskMode === "custom" ? "Custom request" : S.verb;
   S.asking = true;
   renderAsk();
   try {
     const r = await AI.askCloud(task, masked);
-    const labels = [...map.keys()].filter((k) => !isTypePh(k) && !noRestore.has(k)).sort((a, b) => b.length - a.length);
-    const tolerant = new RegExp([`\\[\\s*(${TYPES.join("|")})_(\\d+)\\s*\\]|\\b(${TYPES.join("|")})_(\\d+)\\b`,
-      ...labels.map((l) => `(?<![A-Za-z0-9])${escapeRe(l)}(?![A-Za-z0-9])`)].join("|"), "gi");
-    const restoreInto = (box, str) => {
-      let last = 0;
-      for (const m of str.matchAll(tolerant)) {
-        box.append(str.slice(last, m.index));
-        let key = null;
-        if (m[1] || m[3]) key = `[${(m[1] || m[3]).toUpperCase()}_${m[2] || m[4]}]`;
-        else if (labels.includes(m[0])) key = m[0]; // user words restore only on an exact match, same as Copy (unmask)
-        const orig = key ? map.get(key) : null;
-        box.append(orig ? el("mark", { title: `Restored on this computer from ${key}` }, orig) : m[0]);
-        last = m.index + m[0].length;
-      }
-      box.append(str.slice(last));
-    };
-    const answer = $("answer");
-    answer.replaceChildren();
-    rowRanges(r.text).forEach(({ start, end, para }, i) => {
-      const raw = r.text.slice(start, end);
-      const left = el("div", { class: "orig" });
-      restoreInto(left, raw);
-      answer.append(el("div", { class: `crow${para && i ? " para" : ""}${raw.trim() ? "" : " blank"}` },
-        el("span", { class: "ln" }, String(i + 1)), left, el("div", { class: "pv" }, raw)));
-    });
+    // Step 4: your original (left) vs the answer restored on this computer (right), with track-changes
+    // highlights so it is obvious what the AI actually changed.
+    const restored = unmask(r.text, map, noRestore);
+    const d = wordDiff(original, restored);
+    const paint = (box, tokens, cls) => box.replaceChildren(...tokens.map((x) => (x.changed ? el("span", { class: cls }, x.t) : x.t)));
+    paint($("ansorig"), d ? d.a : [{ t: original, changed: false }], "del");
+    paint($("answer"), d ? d.b : [{ t: restored, changed: false }], "add");
+    const mostlyNew = !d || d.kept < 0.3;
+    $("diffnote").hidden = !mostlyNew;
+    $("diffnote").textContent = !d ? "Too long to highlight the changes." : "The answer is mostly new text, so changes are not highlighted.";
+    $("showchanges").disabled = mostlyNew;
+    document.querySelector(".answers").classList.toggle("nochanges", mostlyNew || !$("showchanges").checked);
+    $("anslabel").textContent = `Answer — ${action}`;
+    $("sentraw").textContent = `${task}\n\n---\n${masked}`;
     $("raw").textContent = r.text;
     const where = r.source === "in_cloud" ? "cloud Gemini" : r.source || "cloud";
     const dropped = droppedPlaceholders(r.text, map);
@@ -485,7 +475,7 @@ async function ask() {
     $("copy").onclick = async () => {
       await navigator.clipboard.writeText(unmask(r.text, map, noRestore));
       $("copy").textContent = "Copied";
-      setTimeout(() => { $("copy").textContent = "Copy"; }, 1500);
+      setTimeout(() => { $("copy").textContent = "Copy answer"; }, 1500);
     };
     $("asknote").textContent = "";
   } catch (e) {
@@ -611,6 +601,9 @@ function choose(btn) {
 }
 $("presets").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) choose(b); });
 $("ask").addEventListener("click", ask);
+$("showchanges").addEventListener("change", (e) => {
+  document.querySelector(".answers").classList.toggle("nochanges", !e.target.checked || $("showchanges").disabled);
+});
 $("confirm").addEventListener("change", (e) => { S.confirmed = e.target.checked; renderAsk(); renderCopy(); });
 $("copyprev").addEventListener("click", async () => {
   if ($("copyprev").disabled) return;

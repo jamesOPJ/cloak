@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
-  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric,
+  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric, wordDiff,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -229,4 +229,16 @@ test("generic model spans are dropped ('The Company'), real names are kept", () 
   assert.equal(isGeneric("HR Division"), true);
   assert.equal(isGeneric("Chengguang Semiconductor"), false);
   assert.equal(isGeneric("R&D Department II"), false);
+});
+
+test("wordDiff marks removed words on the left and new words on the right; punctuation/case changes don't count", () => {
+  const d = wordDiff("Please send the report today.", "Could you please send the final report today?");
+  const removed = d.a.filter((x) => x.changed).map((x) => x.t);
+  const added = d.b.filter((x) => x.changed).map((x) => x.t);
+  assert.deepEqual(removed, []);
+  assert.deepEqual(added, ["Could", "you", "final"]);
+  assert.equal(d.a.map((x) => x.t).join(""), "Please send the report today.");
+  assert.ok(d.kept > 0.5);
+  assert.ok(wordDiff("a b c", "x y z").kept === 0);
+  assert.equal(wordDiff("w ".repeat(2000), "w"), null);
 });

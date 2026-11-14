@@ -81,14 +81,24 @@
   </section>
 
   <section id="result" class="step" hidden>
-    <div class="label spread"><span><b>4</b> Answer, sentence by sentence</span>
-      <button id="copy" class="ghost small">Copy answer</button></div>
-    <div class="compare">
-      <div class="crow chead"><span class="ln"></span><span>Restored on this computer</span><span>What the cloud returned</span></div>
-      <div id="answer"></div>
+    <div class="label spread"><span><b>4</b> <span id="anslabel">Answer</span></span>
+      <span class="ansbtns">
+        <label class="fine"><input type="checkbox" id="showchanges" checked> Highlight changes</label>
+        <button id="copy" class="ghost small">Copy answer</button>
+      </span></div>
+    <p id="diffnote" class="fine" hidden></p>
+    <div class="cols answers">
+      <div class="card"><div class="label sub">Your original</div><div id="ansorig" class="answer"></div></div>
+      <div class="card"><div class="label sub" id="ansright">Answer · restored on this computer</div><div id="answer" class="answer"></div></div>
     </div>
     <p id="resultmeta" class="fine"></p>
-    <pre id="raw" hidden></pre>
+    <details id="rawwrap">
+      <summary>What the cloud actually received and returned</summary>
+      <div class="cols">
+        <div><div class="label sub">Sent</div><pre id="sentraw" class="answer raw"></pre></div>
+        <div><div class="label sub">Returned</div><pre id="raw" class="answer raw"></pre></div>
+      </div>
+    </details>
   </section>
 </main>
 

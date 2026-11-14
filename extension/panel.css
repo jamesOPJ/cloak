@@ -208,3 +208,15 @@ body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
   .crow > .pv { grid-column: 2; border-left: 0; border-top: 1px dashed var(--line); }
   .crow.chead > span:last-child { grid-column: 2; border-left: 0; }
 }
+
+/* ---------- step 4: original vs answer, with track-changes style highlights ---------- */
+.ansbtns { display: flex; align-items: center; gap: 12px; }
+.ansbtns label { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+.answers .card { min-height: 160px; }
+.answers .answer { font: 15px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; white-space: pre-wrap; }
+.add { background: color-mix(in srgb, var(--green) 22%, transparent); border-radius: 2px; }
+.del { background: color-mix(in srgb, var(--red) 18%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--red) 60%, transparent); border-radius: 2px; }
+.nochanges .add, .nochanges .del { background: transparent; text-decoration: none; }
+#rawwrap { margin-top: 12px; }
+#rawwrap .cols { margin-top: 8px; }
+#diffnote { margin: 0 0 8px; }
