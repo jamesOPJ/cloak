@@ -2,6 +2,7 @@ import * as AI from "./ai.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
+  alignedRows, rowRanges,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -60,8 +61,9 @@ function el(tag, props = {}, ...kids) {
 function allSpans() { return [...S.custom, ...S.rule, ...S.model, ...S.repair, ...S.user]; }
 function recompute() {
   const spans = allSpans().filter((s) => !S.revealed.has(s.text) && !s.text.includes("\u2042"));
-  const { masked, map, noRestore } = mask(S.doc, spans);
+  const { masked, map, noRestore, pieces } = mask(S.doc, spans);
   S.noRestore = noRestore;
+  S.pieces = pieces;
   const i = masked.indexOf(SEP);
   S.splitError = i < 0; // cannot happen unless a span crossed the separator; then nothing may be sent
   S.masked = i < 0 ? "" : masked.slice(0, i);
@@ -73,15 +75,22 @@ function recompute() {
 }
 
 // ---------- rendering ----------
+// Diff-style: one sentence per row, original left, cloud version right, so long texts never drift apart.
 function renderPreview() {
-  const box = $("preview");
+  const rows = $("rows");
+  rows.replaceChildren();
   if (!S.text.trim()) {
-    box.replaceChildren();
-    box.classList.add("empty");
-    box.textContent = "Paste your text to see the private version.";
+    rows.append(el("p", { class: "fine empty" }, "Paste your text to see the private version."));
   } else {
-    box.classList.remove("empty");
-    renderMasked(box, S.masked);
+    const textPieces = S.pieces.filter(([a]) => a < S.text.length);
+    alignedRows(S.text, textPieces).forEach((r, i) => {
+      const left = el("div", { class: "orig" },
+        ...r.segs.map((g) => (g.ph ? el("mark", { class: "was", title: `Hidden as ${g.ph}` }, g.t) : g.t)));
+      const right = el("div", { class: "pv" });
+      renderMasked(right, r.masked);
+      rows.append(el("div", { class: `crow${r.para && i ? " para" : ""}${r.orig.trim() ? "" : " blank"}` },
+        el("span", { class: "ln" }, String(i + 1)), left, right));
+    });
   }
   renderMasked($("taskpreview"), S.taskMode === "custom" ? S.maskedTask : "");
 }
@@ -342,9 +351,7 @@ function render() {
 function autosize() {
   const t = $("text");
   t.style.height = "auto";
-  const h = `${Math.max(360, t.scrollHeight + 2)}px`;
-  t.style.height = h;
-  $("preview").style.minHeight = h;
+  t.style.height = `${Math.max(140, t.scrollHeight + 2)}px`; // capped by CSS max-height, then it scrolls
 }
 addEventListener("resize", autosize);
 
@@ -436,22 +443,31 @@ async function ask() {
   renderAsk();
   try {
     const r = await AI.askCloud(task, masked);
-    const answer = $("answer");
-    answer.replaceChildren();
-    let last = 0;
     const labels = [...map.keys()].filter((k) => !isTypePh(k) && !noRestore.has(k)).sort((a, b) => b.length - a.length);
     const tolerant = new RegExp([`\\[\\s*(${TYPES.join("|")})_(\\d+)\\s*\\]|\\b(${TYPES.join("|")})_(\\d+)\\b`,
       ...labels.map((l) => `(?<![A-Za-z0-9])${escapeRe(l)}(?![A-Za-z0-9])`)].join("|"), "gi");
-    for (const m of r.text.matchAll(tolerant)) {
-      answer.append(r.text.slice(last, m.index));
-      let key = null;
-      if (m[1] || m[3]) key = `[${(m[1] || m[3]).toUpperCase()}_${m[2] || m[4]}]`;
-      else if (labels.includes(m[0])) key = m[0]; // user words restore only on an exact match, same as Copy (unmask)
-      const orig = key ? map.get(key) : null;
-      answer.append(orig ? el("mark", { title: `Restored on this computer from ${key}` }, orig) : m[0]);
-      last = m.index + m[0].length;
-    }
-    answer.append(r.text.slice(last));
+    const restoreInto = (box, str) => {
+      let last = 0;
+      for (const m of str.matchAll(tolerant)) {
+        box.append(str.slice(last, m.index));
+        let key = null;
+        if (m[1] || m[3]) key = `[${(m[1] || m[3]).toUpperCase()}_${m[2] || m[4]}]`;
+        else if (labels.includes(m[0])) key = m[0]; // user words restore only on an exact match, same as Copy (unmask)
+        const orig = key ? map.get(key) : null;
+        box.append(orig ? el("mark", { title: `Restored on this computer from ${key}` }, orig) : m[0]);
+        last = m.index + m[0].length;
+      }
+      box.append(str.slice(last));
+    };
+    const answer = $("answer");
+    answer.replaceChildren();
+    rowRanges(r.text).forEach(({ start, end, para }, i) => {
+      const raw = r.text.slice(start, end);
+      const left = el("div", { class: "orig" });
+      restoreInto(left, raw);
+      answer.append(el("div", { class: `crow${para && i ? " para" : ""}${raw.trim() ? "" : " blank"}` },
+        el("span", { class: "ln" }, String(i + 1)), left, el("div", { class: "pv" }, raw)));
+    });
     $("raw").textContent = r.text;
     const where = r.source === "in_cloud" ? "cloud Gemini" : r.source || "cloud";
     const dropped = droppedPlaceholders(r.text, map);
@@ -660,7 +676,7 @@ document.addEventListener("mousedown", (e) => { if (!$("hidemenu").hidden && !$(
 function selectionInPreview() {
   const sel = document.getSelection();
   if (!sel || sel.isCollapsed) return null;
-  if (!$("preview").contains(sel.anchorNode) && !$("taskpreview").contains(sel.anchorNode)) return null;
+  if (!$("rows").contains(sel.anchorNode) && !$("taskpreview").contains(sel.anchorNode)) return null;
   const t = sel.toString().trim();
   if (t.length < 2 || /\[[A-Z]+_\d+\]/.test(t) || !occursIn(S.doc, t)) return null;
   return { text: t, rect: sel.getRangeAt(0).getBoundingClientRect() };
@@ -678,7 +694,7 @@ function showChip() {
   chip.style.left = `${Math.max(8, Math.min(s.rect.right + scrollX - w, innerWidth - w - 8))}px`;
   chip.style.top = `${s.rect.bottom + scrollY + 4}px`;
 }
-for (const id of ["preview", "taskpreview"]) {
+for (const id of ["rows", "taskpreview"]) {
   $(id).addEventListener("mouseup", () => setTimeout(showChip, 0));
   $(id).addEventListener("keyup", (e) => { if (e.shiftKey) showChip(); });
 }

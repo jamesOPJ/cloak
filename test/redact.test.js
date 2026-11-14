@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
-  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns,
+  droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -169,4 +169,28 @@ test("repair ignores generic words: 'HR Division' must not hide 'Resources Divis
 test("suggestions skip common business words ('Human Resources', 'Resources Division')", () => {
   assert.deepEqual(suggestions("Contact the Human Resources Division about the Purchase Order and the Quality Team."), []);
   assert.ok(suggestions("Please call Mei Chen today.").includes("Mei Chen"));
+});
+
+test("rows: one per sentence and per line; abbreviations and initials do not split", () => {
+  const text = "Hi Ann. Dr. Ortiz met J. Smith at 5 p.m. today. Call me!\nNew line here? Yes.\n\nEnd";
+  const rows = rowRanges(text).map((r) => text.slice(r.start, r.end));
+  assert.deepEqual(rows, ["Hi Ann. ", "Dr. Ortiz met J. Smith at 5 p.m. today. ", "Call me!", "New line here? ", "Yes.", "", "End"]);
+});
+
+test("rows never cut through a hidden value, and both sides rebuild the full texts", () => {
+  for (const s of SAMPLES) {
+    const spans = [...ruleSpans(s.text), ...groundSpans(s.text, parseNameList(IDEAL_NAMES[s.name])).ok];
+    const { masked, pieces } = mask(s.text, spans);
+    const rows = alignedRows(s.text, pieces);
+    assert.equal(rows.map((r) => r.orig).join(""), s.text.replace(/\n/g, ""), s.name);
+    assert.equal(rows.map((r) => r.masked).join(""), masked.replace(/\n/g, ""), s.name);
+    for (const r of rows) assert.deepEqual(leaks(r.masked, s.expected), [], `${s.name}: ${r.masked}`);
+  }
+});
+
+test("a hidden value containing '. ' is never split across rows", () => {
+  const text = "Send it to Acme Co. Inc. Ltd. Today please.";
+  const { pieces } = mask(text, [{ text: "Acme Co. Inc. Ltd", type: "ORG" }]);
+  const rows = alignedRows(text, pieces);
+  assert.ok(rows.some((r) => r.masked.includes("[ORG_1]")) && rows.every((r) => !r.masked.includes("Acme")), JSON.stringify(rows));
 });

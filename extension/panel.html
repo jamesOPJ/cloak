@@ -26,19 +26,23 @@
 <div id="app" hidden inert>
 
 <main>
-  <div class="cols top2">
-    <section class="step a-text">
-      <label for="text" class="label"><b>1</b> Your text <span class="fine">stays on this computer</span></label>
-      <textarea id="text" placeholder="Paste an email, note or ticket."></textarea>
-    </section>
+  <section class="step">
+    <label for="text" class="label"><b>1</b> Your text <span class="fine">paste or edit here · stays on this computer</span></label>
+    <textarea id="text" placeholder="Paste an email, note or ticket."></textarea>
+  </section>
 
-    <section class="step a-prev">
-      <div class="label spread"><span><b>2</b> What the cloud will see</span>
-        <button id="copyprev" class="ghost small" disabled title="Copy exactly what the cloud would receive">Copy</button></div>
-      <div id="preview" class="preview empty" aria-live="polite">Paste your text to see the private version.</div>
-    </section>
+  <section class="step">
+    <div class="label spread"><span><b>2</b> Compare, sentence by sentence</span>
+      <button id="copyprev" class="ghost small" disabled title="Copy exactly what the cloud would receive">Copy cloud version</button></div>
+    <div id="compare" class="compare" aria-live="polite">
+      <div class="crow chead"><span class="ln"></span><span>Your text</span><span>What the cloud will see</span></div>
+      <div id="rows"><p class="fine empty">Paste your text to see the private version.</p></div>
+    </div>
+  </section>
 
-    <div class="a-side">
+  <div class="cols under">
+    <ul id="checks" class="checks"></ul>
+    <div>
       <div class="tools">
         <span class="toolbtns">
           <button id="rulesbtn" class="ghost" aria-expanded="false" aria-controls="rules">Your rules</button>
@@ -56,8 +60,6 @@
         <button id="addrule" class="ghost">+ Add a rule</button>
       </div>
     </div>
-
-    <ul id="checks" class="checks a-checks"></ul>
   </div>
 
   <section class="step askarea">
@@ -79,20 +81,14 @@
   </section>
 
   <section id="result" class="step" hidden>
-    <div class="cols">
-      <div class="card">
-        <div class="resulthead">
-          <span class="label"><b>4</b> Answer, restored on this computer</span>
-          <button id="copy" class="ghost small">Copy</button>
-        </div>
-        <div id="answer" class="answer"></div>
-        <p id="resultmeta" class="fine"></p>
-      </div>
-      <div class="card">
-        <div class="resulthead"><span class="label sub">What the cloud returned</span></div>
-        <pre id="raw" class="answer raw"></pre>
-      </div>
+    <div class="label spread"><span><b>4</b> Answer, sentence by sentence</span>
+      <button id="copy" class="ghost small">Copy answer</button></div>
+    <div class="compare">
+      <div class="crow chead"><span class="ln"></span><span>Restored on this computer</span><span>What the cloud returned</span></div>
+      <div id="answer"></div>
     </div>
+    <p id="resultmeta" class="fine"></p>
+    <pre id="raw" hidden></pre>
   </section>
 </main>
 

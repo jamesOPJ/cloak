@@ -186,3 +186,25 @@ body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 .a-text { grid-area: text; } .a-prev { grid-area: prev; } .a-side { grid-area: side; } .a-checks { grid-area: checks; }
 .top2 > .step { margin-bottom: 0; }
 @media (max-width: 880px) { .top2 { grid-template-areas: "text" "prev" "side" "checks"; } }
+
+/* ---------- diff-style comparison: one sentence per row, so long texts never drift ---------- */
+#text { min-height: 140px; max-height: 280px; overflow: auto; font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+.compare { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.crow { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); }
+.crow > * { padding: 6px 14px; font: 15px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; white-space: pre-wrap; word-wrap: break-word; }
+.crow > .ln { padding: 7px 8px 0 0; text-align: right; color: var(--muted); font: 12px/1.75 var(--mono); user-select: none; }
+.crow > .pv { border-left: 1px solid var(--line); }
+.crow.chead { border-top: 0; background: var(--bg); }
+.crow.chead > span { font-size: 12.5px; font-weight: 600; color: var(--muted); padding-top: 8px; padding-bottom: 8px; }
+.crow.chead > span:last-child { border-left: 1px solid var(--line); }
+.crow.para { border-top: 2px solid var(--line); }
+.crow.blank > * { padding-top: 2px; padding-bottom: 2px; }
+.crow:hover { background: color-mix(in srgb, var(--amber-soft) 45%, transparent); }
+.was { background: transparent; color: inherit; border-bottom: 2px solid var(--navy); border-radius: 0; }
+#rows > .empty, #answer > .empty { padding: 14px; margin: 0; }
+.cols.under { margin-top: 10px; }
+@media (max-width: 880px) {
+  .crow { grid-template-columns: 30px minmax(0, 1fr); }
+  .crow > .pv { grid-column: 2; border-left: 0; border-top: 1px dashed var(--line); }
+  .crow.chead > span:last-child { grid-column: 2; border-left: 0; }
+}

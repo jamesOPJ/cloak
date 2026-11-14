@@ -77,6 +77,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`chrome-extension://${id}/panel.html`);
   const wait = (fn, arg, timeout = 60000) => page.waitForFunction(fn, { timeout, polling: 250 }, arg);
+  const PV = () => page.evaluate(() => [...document.querySelectorAll("#rows .pv")].map((e) => e.textContent).join(""));
   // Check what is ON SCREEN, not just the hidden flag (a CSS display rule once kept "hidden" menus visible).
   const visible = (id) => page.evaluate((i) => document.getElementById(i).checkVisibility(), id);
   const hiddenButShown = () => page.evaluate(() => [...document.querySelectorAll("[hidden]")].filter((e) => e.checkVisibility()).map((e) => e.id || e.className));
@@ -124,21 +125,28 @@ try {
     (!g.appHidden && !g.inert && g.gateHidden) ? pass("model already on device: app open") : fail(`app locked although model is available: ${JSON.stringify(g)}`);
   }
 
-  // Side by side on a wide window: original on the left, cloud version on the right, same top and height.
-  if (!narrow && (useFake ? !startDownload || true : false)) {
-    await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, SAMPLES[0].text.repeat(4));
-    const L = await page.evaluate(() => {
-      const a = document.getElementById("text").getBoundingClientRect(), b = document.getElementById("preview").getBoundingClientRect();
-      return { aRight: a.right, bLeft: b.left, topDiff: Math.abs(a.top - b.top), aH: a.height, bH: b.height, scrollH: document.getElementById("text").scrollHeight, clientH: document.getElementById("text").clientHeight };
-    });
-    (L.bLeft > L.aRight && L.topDiff < 1 && Math.abs(L.aH - L.bH) < 2 && L.scrollH <= L.clientH + 2)
-      ? pass(`side by side: same top, same height (${Math.round(L.aH)}px), text box shows all text without inner scrolling`)
-      : fail(`layout: ${JSON.stringify(L)}`);
+  // Diff-style rows: a long, multi-paragraph text stays aligned sentence by sentence.
+  {
+    const LONG = SAMPLES.map((x) => x.text).join("\n\n").repeat(2);
+    await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, LONG);
+    await wait(() => !/Waiting|checking/.test(document.getElementById("ask").textContent + document.getElementById("checks").textContent), null, 30000);
+    const R = await page.evaluate(() => [...document.querySelectorAll("#rows .crow")].map((row) => {
+      const o = row.querySelector(".orig"), v = row.querySelector(".pv");
+      const ob = o.getBoundingClientRect(), vb = v.getBoundingClientRect();
+      // wide: both cells start level; narrow: the cloud version sits right under its original, inside the same row
+      return { top: innerWidth > 880 ? Math.abs(ob.top - vb.top) : (vb.top >= ob.bottom - 1 && vb.top - ob.bottom < 4 ? 0 : 99),
+        was: o.querySelectorAll(".was").length, ph: v.querySelectorAll(".ph").length, text: o.textContent };
+    }));
+    const misaligned = R.filter((r) => r.top > 1).length, mismatch = R.filter((r) => r.was !== r.ph);
+    (R.length >= 20 && !misaligned && !mismatch.length)
+      ? pass(`${R.length} rows: every row lines up (${narrow ? "original above cloud" : "level on both sides"}), and hidden words on the left match placeholders on the right`)
+      : fail(`rows: ${R.length}, misaligned ${misaligned}, mismatched ${JSON.stringify(mismatch.slice(0, 2))}`);
+    if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-rows.png"), clip: { x: 0, y: 0, width: narrow ? 420 : 1280, height: 1100 } });
   }
   for (const s of SAMPLES) {
     await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, s.text);
     await wait(() => !document.getElementById("ask").disabled || /NOT checked/.test(document.getElementById("checks").textContent));
-    const preview = await page.$eval("#preview", (e) => e.textContent);
+    const preview = await PV();
     const visible = s.expected.filter((v) => preview.includes(v));
     visible.length ? fail(`[${s.name}] still visible in preview: ${visible.join(" ; ")}`) : pass(`[${s.name}] preview hides all ${s.expected.length} values`);
     const checks = await page.$eval("#checks", (e) => e.textContent);
@@ -159,7 +167,7 @@ try {
   await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); },
     SAMPLES[3].text + " Re: Project Falcon. The Falcon budget is tight.");
   await wait(() => !document.getElementById("ask").disabled, null, 30000);
-  const pv = await page.$eval("#preview", (e) => e.textContent);
+  const pv = await PV();
   (!pv.includes("Falcon") && pv.includes("Project X") && /Your rules: /.test(await page.$eval("#checks", (e) => e.textContent)))
     ? pass("user rule: 'Project Falcon' / 'Falcon' shown to the cloud as 'Project X'") : fail(`user rule not applied: ${pv.slice(-120)}`);
   const saved = await browser.newPage();
@@ -178,7 +186,7 @@ try {
   const settle = () => wait(() => !/Waiting|checking/.test(document.getElementById("ask").textContent + document.getElementById("checks").textContent), null, 30000);
   await setText(MIXED); await settle();
   let st = await askState();
-  const red = await page.$$eval("#preview .foreign", (els) => els.map((e) => e.textContent));
+  const red = await page.$$eval("#rows .foreign", (els) => els.map((e) => e.textContent));
   (/Not English/.test(st.checks) && !/王小明/.test(st.checks) && red.includes("王小明") && st.disabled && st.confirm)
     ? pass("mixed text: '王小明' flagged as not checkable, sending locked") : fail(`mixed text not locked: ${JSON.stringify(st).slice(0, 300)}`);
   if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-foreign.png"), fullPage: true });
@@ -202,12 +210,13 @@ try {
 
   // Select text in the preview -> menu: hide once / one of your words / a new word.
   const selectInPreview = (word) => page.evaluate((w) => {
-    const box = document.getElementById("preview");
-    const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
-    let n;
-    while ((n = walker.nextNode())) {
-      const i = n.data.indexOf(w);
-      if (i >= 0) {
+    const box = document.getElementById("rows");
+    for (const cell of box.querySelectorAll(".pv")) {
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walker.nextNode())) {
+        const i = n.data.indexOf(w);
+        if (i < 0) continue;
         const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + w.length);
         const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
         box.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
@@ -248,17 +257,17 @@ try {
   await selectInPreview("March 3"); await menuOpen();
   await page.evaluate(() => document.querySelector("#menuchoices button[data-auto]").click());
   await settle();
-  !(await page.$eval("#preview", (e) => e.textContent)).includes("March 3") ? pass("'Hide it' hides the selection") : fail("selection not hidden");
+  !(await PV()).includes("March 3") ? pass("'Hide it' hides the selection") : fail("selection not hidden");
   await selectInPreview("settlement"); await menuOpen();
   if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-menu.png"), clip: { x: 0, y: 0, width: 420, height: 900 } });
   await page.evaluate(() => [...document.querySelectorAll("#menuchoices button")].find((b) => b.textContent === "Project X").click());
   await settle();
-  const pv2 = await page.$eval("#preview", (e) => e.textContent);
+  const pv2 = await PV();
   (!pv2.includes("settlement") && /Project X/.test(pv2)) ? pass("selection added to an existing word (Project X)") : fail(`existing word not applied: ${pv2.slice(0, 160)}`);
   await selectInPreview("following"); await menuOpen();
   await page.evaluate(() => { const i = document.getElementById("menunew"); i.value = "Thing Z"; i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   await settle();
-  const pv3 = await page.$eval("#preview", (e) => e.textContent);
+  const pv3 = await PV();
   (!pv3.includes("following") && pv3.includes("Thing Z")) ? pass("selection saved as a new word (Thing Z)") : fail(`new word not applied: ${pv3.slice(0, 160)}`);
   // "Use" with an empty box explains itself; with "Remember" off the word applies to this text only.
   const rulesBefore = await page.$eval("#rulesbtn", (e) => e.textContent);
@@ -271,7 +280,7 @@ try {
     document.getElementById("menuadd").click();
   });
   await settle();
-  const pv4 = await page.$eval("#preview", (e) => e.textContent);
+  const pv4 = await PV();
   const rulesAfter = await page.$eval("#rulesbtn", (e) => e.textContent);
   (!pv4.includes("accept") && pv4.includes("Word Q") && rulesAfter === rulesBefore)
     ? pass("own word with 'Remember' off: applied to this text, not saved") : fail(`this-text-only word wrong: ${rulesBefore} -> ${rulesAfter}; ${pv4.slice(0, 160)}`);
@@ -280,9 +289,9 @@ try {
     Object.defineProperty(navigator.clipboard, "writeText", { value: async (t) => { got = t; }, configurable: true });
     document.getElementById("copyprev").click();
     await new Promise((r) => setTimeout(r, 200));
-    return { got, shown: document.getElementById("preview").textContent };
+    return { got, shown: [...document.querySelectorAll("#rows .pv")].map((e) => e.textContent).join("") };
   });
-  (copied.got === copied.shown && !SAMPLES[0].expected.some((v) => copied.got.includes(v)))
+  (copied.got && copied.got.replace(/\n/g, "") === copied.shown && !SAMPLES[0].expected.some((v) => copied.got.includes(v)))
     ? pass("Copy gives exactly the preview box, with no private values") : fail(`copy mismatch: ${JSON.stringify(copied).slice(0, 200)}`);
   await setText(MIXED); await settle();
 

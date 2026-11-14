@@ -169,6 +169,7 @@ export function mask(text, spans) {
     }
   }
   taken.sort((p, q) => p[0] - q[0]);
+  const pieces = [];           // [start, end, placeholder] over the ORIGINAL text, for row-aligned display
   const map = new Map();       // placeholder -> original
   const noRestore = new Set(); // user words whose real value must not be put back
   const phOfValue = new Map();
@@ -185,10 +186,11 @@ export function mask(text, spans) {
       if (s.label && s.restore === false) noRestore.add(ph);
     }
     masked += text.slice(last, a) + ph;
+    pieces.push([a, b, ph]);
     last = b;
   }
   masked += text.slice(last);
-  return { masked, map, noRestore };
+  return { masked, map, noRestore, pieces };
 }
 
 // Restore on this device. Tolerates the cloud model writing "[person_1]", "PERSON_1" or "[ PERSON_1 ]".
@@ -250,4 +252,53 @@ export function userType(t) {
   if (/\d/.test(t)) return "ID";
   if (/^[A-Z]/.test(t)) return guessType(t);
   return "HIDDEN";
+}
+
+// ---------- row-aligned (diff-style) display ----------
+// Rows break at newlines and at sentence ends, never inside a hidden value, so the original and the cloud
+// version can be shown side by side one sentence per row: long texts never drift out of alignment.
+const ABBR = new Set(("Dr Mr Mrs Ms Mx Prof St Ave Rd Blvd Inc Ltd Co Corp Jr Sr No vs etc Ext Dept Fig Jan Feb Mar Apr " +
+  "Jun Jul Aug Sep Sept Oct Nov Dec Mon Tue Wed Thu Fri Sat Sun approx est").split(" "));
+export function rowRanges(text, pieces = []) {
+  const inside = (i) => pieces.some(([a, b]) => i > a && i < b);
+  const rows = [];
+  let start = 0;
+  const push = (end, para) => { rows.push({ start, end, para }); };
+  let para = true;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\n") { push(i, para); start = i + 1; para = true; continue; }
+    if (!".?!".includes(ch) || inside(i)) continue;
+    let j = i + 1;
+    while (j < text.length && `"'”’)]`.includes(text[j])) j++;
+    let k = j;
+    while (k < text.length && (text[k] === " " || text[k] === "\t")) k++;
+    if (k === j || k >= text.length || !/[A-Z0-9"“'‘(\[]/.test(text[k]) || inside(k)) continue;
+    if (ch === ".") {
+      const word = (text.slice(start, i).match(/([A-Za-z]+)$/) || [])[1] || "";
+      if (ABBR.has(word) || word.length === 1) continue; // "Dr. Ortiz", "J. Smith"
+    }
+    push(k, para); // trailing spaces stay with the sentence, so rows concatenate back to the text
+    start = k; para = false; i = k - 1;
+  }
+  push(text.length, para);
+  return rows;
+}
+// Each row: the original slice and the same slice as the cloud sees it.
+export function alignedRows(text, pieces = []) {
+  const rel = pieces.filter(([a]) => a < text.length);
+  return rowRanges(text, rel).map(({ start, end, para }) => {
+    let masked = "", pos = start;
+    const segs = []; // original text in pieces: { t, ph } where ph is set for parts the cloud won't see
+    for (const [a, b, ph] of rel) {
+      if (b <= start || a >= end) continue;
+      if (a > pos) segs.push({ t: text.slice(pos, a), ph: null });
+      segs.push({ t: text.slice(a, b), ph });
+      masked += text.slice(pos, a) + ph;
+      pos = b;
+    }
+    if (end > pos) segs.push({ t: text.slice(pos, end), ph: null });
+    masked += text.slice(pos, end);
+    return { orig: text.slice(start, end), masked, para, segs };
+  });
 }
