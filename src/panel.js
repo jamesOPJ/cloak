@@ -22,7 +22,7 @@ const SEP = "\n\n\u2042\u2042\u2042\n\n";
 const nameCache = new Map(); // part of the document -> on-device result, so editing one part never re-exposes the other
 
 const S = {
-  text: "", task: "", taskMode: "preset", verb: "Rewrite politely", doc: SEP, maskedTask: "",
+  text: "", task: "", taskMode: "custom", doc: SEP, maskedTask: "", saved: [], // no built-in instructions: the user writes (and can save) their own
   rule: [], model: [], repair: [], user: [],
   groups: [], custom: [], noRestore: new Set(),
   revealed: new Set(),
@@ -93,6 +93,8 @@ function renderPreview() {
     });
   }
   renderMasked($("taskpreview"), S.taskMode === "custom" ? S.maskedTask : "");
+  $("sentas").hidden = !S.task.trim();
+  $("savetask").disabled = !S.task.trim() || S.saved.includes(S.task.trim());
 }
 
 // Placeholders plus the user's replacement words currently in use (longest first, whole words).
@@ -320,9 +322,9 @@ function renderAsk() {
   btn.disabled = S.asking || !hasText || !hasTask || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
   const visible = visibleSuggestions().length;
   const unchecked = n === "skipped" || n === "error";
-  const action = S.taskMode === "custom" ? "Ask cloud Gemini" : `${S.verb} with cloud Gemini`;
+  const action = "Ask cloud Gemini";
   btn.textContent = S.asking ? "Asking cloud Gemini…" : waiting ? "Waiting for the name check…"
-    : !hasTask ? "Type an instruction above"
+    : !hasTask ? "Write an instruction first"
     : unchecked && visible ? `${action} anyway (${visible} possible name${visible === 1 ? "" : "s"} visible)` : action;
   note.className = "fine center";
   if (!hasText) note.textContent = "";
@@ -448,8 +450,7 @@ async function ask(extra = "") {
   if (S.splitError) return;
   const masked = S.masked, map = new Map(S.map), noRestore = new Set(S.noRestore), original = S.text;
   const task = ((S.taskMode === "custom" ? S.maskedTask : S.task).trim() + (extra ? `\n\n${extra}` : "")).trim();
-  const action = S.taskMode === "custom" ? "Custom request" : S.verb;
-  const keepAll = S.taskMode !== "custom" && S.keepAll; // rewrite / fix grammar must keep every detail
+
   S.asking = true;
   renderAsk();
   try {
@@ -468,21 +469,21 @@ async function ask(extra = "") {
       : `Kept about ${Math.round(d.kept * 100)}% of your wording. Green = new in the answer, red = removed from your text.`;
     $("showchanges").disabled = mostlyNew;
     document.querySelector(".answers").classList.toggle("nochanges", mostlyNew || !$("showchanges").checked);
-    $("anslabel").textContent = `Answer — ${action}`;
+    $("anslabel").textContent = "Answer";
     $("sentraw").textContent = `${task}\n\n---\n${masked}`;
     $("raw").textContent = r.text;
     const where = r.source === "in_cloud" ? "cloud Gemini" : r.source || "cloud";
     const dropped = droppedPlaceholders(r.text, map);
-    // A rewrite or grammar fix that loses details is a problem worth saying plainly; a summary is expected to.
-    $("dropwarn").hidden = !(keepAll && dropped.length);
-    if (keepAll && dropped.length) {
-      $("dropsummary").textContent = `The answer left out ${dropped.length} item${dropped.length === 1 ? "" : "s"} from your text: ${describeDropped(dropped)}.`;
+    // Cloak can't know whether the user wanted a summary or a full rewrite, so it just says what is missing
+    // and offers to ask again keeping everything.
+    $("dropwarn").hidden = !dropped.length;
+    if (dropped.length) {
+      $("dropsummary").textContent = `The answer doesn't include ${dropped.length} item${dropped.length === 1 ? "" : "s"} from your text: ${describeDropped(dropped)}.`;
       $("dropitems").replaceChildren(...dropped.map((ph) => el("li", {}, `${map.get(ph)}  (${ph})`)));
       $("droplist").open = false;
       $("retrykeep").onclick = () => ask(`Your previous answer left out some details. Include every one of these placeholders exactly as written: ${dropped.join(" ")}`);
     }
-    $("resultmeta").textContent = `Hidden on this computer · answered by ${where} in ${(r.ms / 1000).toFixed(1)} s` +
-      (!keepAll && dropped.length ? ` · ${dropped.length} item${dropped.length === 1 ? "" : "s"} not mentioned (normal for ${action.toLowerCase()})` : "");
+    $("resultmeta").textContent = `Hidden on this computer · answered by ${where} in ${(r.ms / 1000).toFixed(1)} s`;
     $("result").hidden = false;
     $("copy").onclick = async () => {
       await navigator.clipboard.writeText(unmask(r.text, map, noRestore));
@@ -593,7 +594,12 @@ $("addrule").addEventListener("click", () => {
   $("rulelist").querySelectorAll(".r-replace")[S.groups.length - 1]?.focus();
 });
 async function loadRules() {
-  try { S.groups = (await store?.get("rules"))?.rules || []; } catch { S.groups = []; }
+  try {
+    const got = (await store?.get(["rules", "instructions"])) || {};
+    S.groups = got.rules || [];
+    S.saved = got.instructions || [];
+  } catch { S.groups = []; S.saved = []; }
+  renderSaved();
   renderRules();
   onInputChange();
 }
@@ -601,18 +607,21 @@ async function loadRules() {
 // ---------- wiring ----------
 $("text").addEventListener("input", () => { autosize(); onInputChange(); });
 $("task").addEventListener("input", onInputChange);
-function choose(btn) {
-  for (const b of $("presets").querySelectorAll("button")) b.setAttribute("aria-checked", String(b === btn));
-  S.verb = btn.dataset.verb;
-  S.keepAll = btn.dataset.keepall === "1";
-  const custom = btn.dataset.task === "custom";
-  S.taskMode = custom ? "custom" : "preset";
-  S.task = custom ? $("task").value : btn.dataset.task;
-  $("customwrap").hidden = !custom;
-  if (custom) $("task").focus();
-  onInputChange();
+// ---------- your saved instructions (no built-in presets; saved only in chrome.storage.local) ----------
+function renderSaved() {
+  $("saved").replaceChildren(...S.saved.map((t, i) => el("span", { class: "savedchip" },
+    el("button", { title: t, onclick: () => { $("task").value = t; onInputChange(); $("task").focus(); } }, t),
+    el("button", { class: "x", "aria-label": `Delete saved instruction: ${t}`, title: "Delete",
+      onclick: () => { S.saved.splice(i, 1); store?.set({ instructions: S.saved }); renderSaved(); renderPreview(); } }, "×"))));
 }
-$("presets").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) choose(b); });
+$("savetask").addEventListener("click", () => {
+  const t = S.task.trim();
+  if (!t || S.saved.includes(t)) return;
+  S.saved = [t, ...S.saved].slice(0, 12);
+  store?.set({ instructions: S.saved });
+  renderSaved();
+  renderPreview();
+});
 $("ask").addEventListener("click", () => ask());
 $("showchanges").addEventListener("change", (e) => {
   document.querySelector(".answers").classList.toggle("nochanges", !e.target.checked || $("showchanges").disabled);
@@ -754,7 +763,7 @@ addEventListener("online", net);
 addEventListener("offline", net);
 
 AI.init();
-choose($("presets").querySelector("button"));
+S.task = $("task").value;
 autosize();
 if (PREVIEW) {
   S.device = PREVIEW;

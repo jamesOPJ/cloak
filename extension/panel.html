@@ -63,17 +63,13 @@
   </div>
 
   <section class="step askarea">
-    <div class="label" id="tasklabel"><b>3</b> Ask the cloud to…</div>
-    <div class="chips choose" id="presets" role="radiogroup" aria-labelledby="tasklabel">
-      <button role="radio" data-keepall="1" data-task="Rewrite this to be more polite. Keep every fact, number and detail, and every placeholder." data-verb="Rewrite politely">Rewrite politely</button>
-      <button role="radio" data-task="Summarize this in three bullet points." data-verb="Summarize">Summarize</button>
-      <button role="radio" data-task="Draft a short, friendly reply to this message." data-verb="Draft a reply">Draft a reply</button>
-      <button role="radio" data-keepall="1" data-task="Fix the grammar and spelling. Keep the meaning, every detail and every placeholder." data-verb="Fix grammar">Fix grammar</button>
-      <button role="radio" data-task="custom" data-verb="Ask">Custom…</button>
-    </div>
-    <div id="customwrap" hidden>
-      <input id="task" type="text" placeholder="e.g. Turn this into a formal letter to the client" autocomplete="off" aria-label="Custom instruction">
-      <p class="fine sentas">Sent as: <span id="taskpreview" class="inlineprev"></span></p>
+    <label for="task" class="label" id="tasklabel"><b>3</b> What should the cloud AI do?
+      <span class="fine">your instruction is protected too</span></label>
+    <div id="saved" class="chips saved" aria-label="Your saved instructions"></div>
+    <textarea id="task" rows="2" placeholder="Write your own instruction, e.g. Rewrite this more politely and keep every detail."></textarea>
+    <div class="taskrow">
+      <p class="fine sentas" id="sentas" hidden>Sent as: <span id="taskpreview" class="inlineprev"></span></p>
+      <button id="savetask" class="ghost small" disabled title="Keep this instruction as a button for next time (saved only in Chrome on this computer)">Save this instruction</button>
     </div>
     <label id="confirmwrap" class="confirm" hidden><input type="checkbox" id="confirm"> <span id="confirmtext"></span></label>
     <button id="ask" class="primary wide" disabled>Ask cloud Gemini</button>
@@ -86,7 +82,7 @@
         <label class="fine"><input type="checkbox" id="showchanges" checked> Highlight changes</label>
         <button id="copy" class="ghost small">Copy answer</button>
       </span></div>
-    <div id="dropwarn" class="dropwarn" hidden>
+    <div id="dropwarn" class="dropinfo" hidden>
       <span id="dropsummary"></span>
       <button id="retrykeep" class="ghost small">Ask again, keep everything</button>
       <details id="droplist"><summary>Show what is missing (only you can see this)</summary><ul id="dropitems"></ul></details>

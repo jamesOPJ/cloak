@@ -220,7 +220,19 @@ body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 #rawwrap { margin-top: 12px; }
 #rawwrap .cols { margin-top: 8px; }
 #diffnote { margin: 0 0 8px; }
-.dropwarn { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; margin: 0 0 10px;
-  padding: 10px 12px; border: 1px solid var(--amber); background: var(--amber-soft); border-radius: 8px; font-size: 13.5px; }
-.dropwarn details { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink); margin: 0; }
-.dropwarn ul { margin: 6px 0 0; padding-left: 18px; }
+.dropinfo { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; margin: 0 0 10px;
+  padding: 10px 12px; border: 1px solid var(--line); background: var(--card); border-radius: 8px; font-size: 13.5px; }
+.dropinfo details { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink); margin: 0; }
+.dropinfo ul { margin: 6px 0 0; padding-left: 18px; }
+#task { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px;
+  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; resize: vertical; min-height: 64px; }
+.taskrow { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 6px 0 12px; }
+.taskrow .sentas { margin: 0; flex: 1; }
+.taskrow #savetask { margin-left: auto; }
+.chips.saved { margin: 0 0 8px; }
+.chips.saved:empty { display: none; }
+.savedchip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; background: var(--card); overflow: hidden; }
+.savedchip button { border: 0; background: transparent; padding: 3px 4px 3px 12px; font-size: 13px; cursor: pointer; max-width: 340px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.savedchip button.x { padding: 3px 10px 3px 6px; color: var(--muted); font-size: 14px; }
+.savedchip:hover { border-color: var(--muted); }

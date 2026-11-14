@@ -129,6 +129,18 @@ try {
     (!g.appHidden && !g.inert && g.gateHidden) ? pass("model already on device: app open") : fail(`app locked although model is available: ${JSON.stringify(g)}`);
   }
 
+  // No built-in instructions: the box starts empty, there are no preset buttons, and asking needs the user's own words.
+  const setTask = (t) => page.evaluate((v) => { const i = document.getElementById("task"); i.value = v; i.dispatchEvent(new Event("input")); }, t);
+  {
+    await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, SAMPLES[0].text);
+    await wait(() => !/Waiting|checking/.test(document.getElementById("ask").textContent + document.getElementById("checks").textContent), null, 30000);
+    const st0 = await page.evaluate(() => ({ task: document.getElementById("task").value, presets: document.querySelectorAll("#presets, [data-task]").length,
+      disabled: document.getElementById("ask").disabled, label: document.getElementById("ask").textContent }));
+    (st0.task === "" && st0.presets === 0 && st0.disabled && /instruction/i.test(st0.label))
+      ? pass(`no preset instructions; asking waits for the user's own ("${st0.label}")`) : fail(`presets/instruction: ${JSON.stringify(st0)}`);
+    await setTask("Rewrite this to be more polite. Keep every detail.");
+  }
+
   // Diff-style rows: a long, multi-paragraph text stays aligned sentence by sentence.
   {
     const LONG = SAMPLES.map((x) => x.text).join("\n\n").repeat(2);
@@ -320,12 +332,25 @@ try {
   // A custom instruction can contain private data too; it must be protected like the text.
   const INSTRUCTION = "Write it as a reply to Kevin Liu and mention invoice INV-20931 and 650-555-0111.";
   const INSTRUCTION_SECRETS = ["Kevin Liu", "INV-20931", "650-555-0111"];
-  await page.evaluate((t) => {
-    const custom = document.querySelector('[data-task="custom"]');
-    if (custom) custom.click();
-    const inp = document.getElementById("task"); inp.value = t; inp.dispatchEvent(new Event("input"));
-  }, INSTRUCTION);
+  await setTask(INSTRUCTION);
   await wait(() => !document.getElementById("ask").disabled, null, 30000);
+  // Save the instruction as the user's own button; it survives a new panel, fills the box, and can be deleted.
+  await page.evaluate(() => document.getElementById("savetask").click());
+  const chips = await page.$$eval("#saved .savedchip button:first-child", (b) => b.map((x) => x.textContent));
+  chips.includes(INSTRUCTION) ? pass("'Save this instruction' adds it as a button") : fail(`not saved: ${JSON.stringify(chips)}`);
+  {
+    const p2 = await browser.newPage();
+    if (useFake) await p2.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES, "available");
+    await p2.goto(`chrome-extension://${id}/panel.html`);
+    await p2.waitForFunction((t) => [...document.querySelectorAll("#saved .savedchip button:first-child")].some((b) => b.textContent === t), { polling: 250, timeout: 10000 }, INSTRUCTION)
+      .then(() => pass("saved instruction is still there in a new panel"), () => fail("saved instruction was lost"));
+    await p2.evaluate(() => document.querySelector("#saved .savedchip button:first-child").click());
+    (await p2.$eval("#task", (e) => e.value)) === INSTRUCTION ? pass("clicking a saved instruction fills the box") : fail("saved instruction did not fill the box");
+    await p2.evaluate(() => document.querySelector("#saved .savedchip .x").click());
+    (await p2.$$eval("#saved .savedchip", (e) => e.length)) === 0 ? pass("× deletes a saved instruction") : fail("could not delete");
+    await p2.close();
+  }
+
   // Ask the real cloud model with the last sample.
   const before = bodies.length;
   await page.evaluate(() => document.getElementById("ask").click());
@@ -348,10 +373,10 @@ try {
   // A small grammar fix must show what changed: removed words red on the left, new words green on the right.
   await setText("Please call me tomorow about the the contract , thank you.");
   await settle();
-  await page.evaluate(() => [...document.querySelectorAll("#presets button")].find((b) => b.dataset.verb === "Fix grammar").click());
+  await setTask("Fix the grammar and spelling. Keep the meaning.");
   await wait(() => !document.getElementById("ask").disabled, null, 30000);
   await page.evaluate(() => document.getElementById("ask").click());
-  await wait(() => /Fix grammar/.test(document.getElementById("anslabel").textContent) && document.getElementById("answer").textContent.length > 10, null, 90000)
+  await wait(() => !document.getElementById("result").hidden && /tomorrow/.test(document.getElementById("answer").textContent), null, 90000)
     .catch(() => {});
   const diff = await page.evaluate(() => ({ add: document.querySelectorAll("#answer .add").length, del: document.querySelectorAll("#ansorig .del").length,
     note: document.getElementById("diffnote").textContent, answer: document.getElementById("answer").textContent }));
@@ -412,12 +437,13 @@ try {
     await dp.goto(`chrome-extension://${id}/panel.html`);
     await dp.waitForFunction(() => !document.getElementById("app").hidden, { polling: 250, timeout: 20000 });
     await dp.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, SAMPLES[0].text);
+    await dp.evaluate(() => { const i = document.getElementById("task"); i.value = "Rewrite this more politely."; i.dispatchEvent(new Event("input")); });
     await dp.waitForFunction(() => !document.getElementById("ask").disabled, { polling: 250, timeout: 30000 });
     await dp.evaluate(() => document.getElementById("ask").click());
     await dp.waitForFunction(() => !document.getElementById("result").hidden, { polling: 250, timeout: 30000 });
     const w1 = await dp.evaluate(() => ({ shown: document.getElementById("dropwarn").checkVisibility(), text: document.getElementById("dropsummary").textContent,
       items: [...document.querySelectorAll("#dropitems li")].map((li) => li.textContent) }));
-    (w1.shown && /left out \d+ items/.test(w1.text) && w1.items.some((i) => i.includes("$185,000")))
+    (w1.shown && /doesn't include \d+ items/.test(w1.text) && w1.items.some((i) => i.includes("$185,000")))
       ? pass(`dropped details are flagged: "${w1.text}"`) : fail(`no drop warning: ${JSON.stringify(w1)}`);
     await dp.evaluate(() => { document.getElementById("result").hidden = true; document.getElementById("retrykeep").click(); });
     await dp.waitForFunction(() => !document.getElementById("result").hidden, { polling: 250, timeout: 30000 });
