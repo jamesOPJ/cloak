@@ -254,6 +254,39 @@ try {
       ? pass("'Keep' leaves the phrase visible and stops the warning") : fail(`after Keep: ${checks}`);
   }
 
+  // Edit the original right in the comparison: click a sentence, change it, Enter saves, Esc cancels.
+  {
+    const CLINIC = SAMPLES.find((x) => x.name === "Clinic admin");
+    await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, CLINIC.text);
+    await wait(() => !/checking|Waiting/.test(document.getElementById("checks").textContent + document.getElementById("ask").textContent));
+    const rowOf = (needle) => page.evaluate((n) => [...document.querySelectorAll("#rows .crow .orig")].findIndex((c) => c.textContent.includes(n)), needle);
+    const clickRow = (i) => page.evaluate((k) => document.querySelectorAll("#rows .crow .orig")[k].click(), i);
+    let i = await rowOf("to confirm the time");
+    await clickRow(i);
+    const box = await page.evaluate(() => { const b = document.querySelector("#rows .rowedit"); return b ? { val: b.value, focused: document.activeElement === b } : null; });
+    box && box.focused && /Kevin Liu to confirm the time/.test(box.val) ? pass("clicking a sentence in your text opens it for editing, in place") : fail(`no in-place editor: ${JSON.stringify(box)}`);
+    await page.evaluate(() => { const b = document.querySelector("#rows .rowedit"); b.value = b.value.replace("the time", "the appointment"); b.dispatchEvent(new Event("input")); });
+    await page.keyboard.press("Enter");
+    await wait(() => !document.querySelector("#rows .rowedit") && !/checking|Waiting/.test(document.getElementById("checks").textContent + document.getElementById("ask").textContent));
+    const after = await page.evaluate(() => ({ text: document.getElementById("text").value, pv: [...document.querySelectorAll("#rows .pv")].map((e) => e.textContent).join("") }));
+    (after.text.endsWith("Please call her husband Kevin Liu to confirm the appointment.") && after.pv.includes("to confirm the appointment") && !after.pv.includes("Kevin Liu"))
+      ? pass("Enter saves the edit: the text, the cloud version and the checks all update (names stay hidden)") : fail(`after edit: ${JSON.stringify(after)}`);
+    i = await rowOf("to confirm the appointment");
+    await clickRow(i);
+    await page.evaluate(() => { const b = document.querySelector("#rows .rowedit"); b.value = "Something else entirely."; b.dispatchEvent(new Event("input")); });
+    await page.keyboard.press("Escape");
+    const esc = await page.evaluate(() => ({ editing: !!document.querySelector("#rows .rowedit"), text: document.getElementById("text").value }));
+    !esc.editing && esc.text.endsWith("to confirm the appointment.") ? pass("Esc cancels an edit") : fail(`esc: ${JSON.stringify(esc)}`);
+    // step 1 folds into a bar once the text box loses focus, and opens again on request
+    await page.evaluate(() => { document.getElementById("text").focus(); document.getElementById("text").blur(); });
+    const fold = await page.evaluate(() => ({ box: document.getElementById("text").checkVisibility(), bar: document.getElementById("textbar").checkVisibility(), info: document.getElementById("textinfo").textContent }));
+    await page.evaluate(() => document.getElementById("editall").click());
+    const open = await page.evaluate(() => ({ box: document.getElementById("text").checkVisibility(), focused: document.activeElement === document.getElementById("text") }));
+    (!fold.box && fold.bar && /click any sentence below to edit it/.test(fold.info) && open.box && open.focused)
+      ? pass(`step 1 folds to a bar ("${fold.info}") and "Edit as one block" opens it again`) : fail(`fold: ${JSON.stringify({ fold, open })}`);
+    if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-edit.png"), clip: { x: 0, y: 0, width: narrow ? 420 : 1280, height: 900 } });
+  }
+
   // User rules: a project code name that no model would recognise as private.
   const RULE_SECRETS = ["Falcon"];
   await page.evaluate(() => {

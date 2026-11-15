@@ -38,6 +38,8 @@ const S = {
   // sensitive topics (health, legal, unannounced deals, personal beliefs): offered for hiding, the user decides
   topicRule: [], topicModel: [], topicError: null, topicsKept: new Set(),
   lists: [], list: [], // imported lists (saved) and the spans they produce in the current text
+  editing: null,   // { start, end } of the row being edited in place, or null
+  textOpen: true,  // step 1's big text box is shown (always when empty; folds away once there is text)
 };
 
 // Text the on-device check could not read (non-English letters) that is still visible to the cloud.
@@ -98,17 +100,64 @@ function recompute() {
   render();
 }
 
+// ---------- step 1 folds away; the text is edited in place in the comparison ----------
+function renderTextStep() {
+  const has = !!S.text.trim();
+  const open = !has || S.textOpen;
+  $("text").hidden = !open;
+  $("textbar").hidden = open;
+  if (has) $("textinfo").textContent = `${S.text.length.toLocaleString("en-US")} characters · click any sentence below to edit it`;
+}
+function setText(value) {
+  $("text").value = value;
+  autosize();
+  onInputChange();
+}
+// One row at a time becomes a small text box. Enter or clicking elsewhere saves, Esc cancels,
+// Shift+Enter adds a line break. Saving rewrites just that part of the text and runs every check again.
+function startRowEdit(cell, r) {
+  if (S.editing) return;
+  S.editing = { start: r.start, end: r.end };
+  const box = el("textarea", { class: "rowedit", rows: "1", "aria-label": "Edit this sentence" });
+  box.value = r.orig;
+  const fit = () => { box.style.height = "auto"; box.style.height = `${box.scrollHeight + 4}px`; };
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    const { start, end } = S.editing;
+    S.editing = null;
+    if (save && box.value !== r.orig) setText(S.text.slice(0, start) + box.value + S.text.slice(end));
+    else render();
+  };
+  box.addEventListener("input", fit);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  });
+  box.addEventListener("blur", () => finish(true));
+  cell.classList.add("editing");
+  cell.replaceChildren(box, el("span", { class: "rowhint" }, "Enter to save · Esc to cancel · Shift+Enter for a new line"));
+  fit();
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+
 // ---------- rendering ----------
 // Diff-style: one sentence per row, original left, cloud version right, so long texts never drift apart.
 function renderPreview() {
   const rows = $("rows");
-  rows.replaceChildren();
-  if (!S.text.trim()) {
-    rows.append(el("p", { class: "fine empty" }, "Paste your text to see the private version."));
+  if (S.editing) {
+    // a row is being edited: leave the table alone so the edit box keeps its text, caret and focus
+  } else if (!S.text.trim()) {
+    rows.replaceChildren(el("p", { class: "fine empty" }, "Paste your text to see the private version."));
   } else {
+    rows.replaceChildren();
     const textPieces = S.pieces.filter(([a]) => a < S.text.length);
     alignedRows(S.text, textPieces).forEach((r, i) => {
-      const left = el("div", { class: "orig" },
+      const left = el("div", { class: "orig", tabindex: "0", title: "Click to edit this sentence", dataset: { start: String(r.start), end: String(r.end) },
+        onclick: (e) => { if (document.getSelection()?.isCollapsed !== false && !e.target.closest(".rowedit")) startRowEdit(left, r); },
+        onkeydown: (e) => { if (e.key === "Enter" && e.target === left) { e.preventDefault(); startRowEdit(left, r); } } },
         ...r.segs.map((g) => (g.ph ? el("mark", { class: "was", title: `Hidden as ${g.ph}` }, g.t) : g.t)));
       const right = el("div", { class: "pv" });
       renderMasked(right, r.masked);
@@ -405,6 +454,7 @@ function renderCopy() {
 function render() {
   renderDevice();
   renderGate();
+  renderTextStep();
   renderPreview();
   renderChecks();
   renderAsk();
@@ -941,6 +991,10 @@ async function loadRules() {
 
 // ---------- wiring ----------
 $("text").addEventListener("input", () => { autosize(); onInputChange(); });
+$("text").addEventListener("focus", () => { S.textOpen = true; });
+$("text").addEventListener("blur", () => { if (S.text.trim()) { S.textOpen = false; renderTextStep(); } });
+$("editall").addEventListener("click", () => { S.textOpen = true; renderTextStep(); autosize(); $("text").focus(); });
+$("cleartext").addEventListener("click", () => { S.textOpen = true; setText(""); $("text").focus(); });
 $("revise").addEventListener("input", () => onInputChange("revise"));
 $("revisebtn").addEventListener("click", async () => {
   if (!(await ensureInstructions())) { $("revisenote").textContent = "Your revision could not be checked for names. Try again."; return; }

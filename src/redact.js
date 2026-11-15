@@ -548,7 +548,7 @@ export function alignedRows(text, pieces = []) {
     }
     if (end > pos) segs.push({ t: text.slice(pos, end), ph: null });
     masked += text.slice(pos, end);
-    return { orig: text.slice(start, end), masked, para, segs };
+    return { orig: text.slice(start, end), masked, para, segs, start, end };
   });
 }
 

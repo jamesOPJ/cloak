@@ -222,6 +222,18 @@ body { max-width: 1360px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 .crow.para { border-top: 2px solid var(--line); }
 .crow.blank > * { padding-top: 2px; padding-bottom: 2px; }
 .crow:hover { background: color-mix(in srgb, var(--amber-soft) 45%, transparent); }
+/* the original column is editable in place: click a sentence to change it */
+.crow > .orig { cursor: text; border-radius: 4px; }
+.crow > .orig:hover { box-shadow: inset 0 0 0 1px var(--line); }
+.crow > .orig:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.crow > .orig.editing { padding: 3px 6px; cursor: auto; box-shadow: none; }
+.rowedit { width: 100%; min-height: 0; resize: none; font: inherit; line-height: inherit; padding: 3px 8px; border: 2px solid var(--focus);
+  border-radius: 6px; background: var(--card); color: var(--ink); overflow: hidden; }
+.rowhint { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+.textbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--card);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; }
+.textbar .fine { margin: 0; }
+.tbbtns { display: flex; gap: 8px; }
 .was { background: transparent; color: inherit; border-bottom: 2px solid var(--navy); border-radius: 0; }
 #rows > .empty, #answer > .empty { padding: 14px; margin: 0; }
 .cols.under { margin-top: 10px; }
