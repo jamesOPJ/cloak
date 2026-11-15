@@ -287,6 +287,48 @@ try {
     if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-edit.png"), clip: { x: 0, y: 0, width: narrow ? 420 : 1280, height: 900 } });
   }
 
+  // Side panel: everything hidden in one place, what is left to check on top, click to jump to it.
+  {
+    const HR = SAMPLES.find((x) => x.name === "HR letter");
+    await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, HR.text);
+    await wait(() => !/checking|Waiting/.test(document.getElementById("checks").textContent + document.getElementById("ask").textContent));
+    const side = () => page.evaluate(() => ({ shown: document.getElementById("side").checkVisibility(), sum: document.getElementById("sidesum").textContent,
+      check: [...document.querySelectorAll("#sidecheck .ckrow .ckt")].map((e) => e.textContent),
+      groups: [...document.querySelectorAll("#sidegroups details > summary")].map((e) => e.textContent),
+      rows: [...document.querySelectorAll("#sidegroups .srow")].map((r) => r.querySelector(".ph").textContent + "=" + r.querySelector(".sval").textContent) }));
+    const s1 = await side();
+    const phInPreview = await page.evaluate(() => new Set([...document.querySelectorAll("#rows .pv .ph")].map((b) => b.textContent)).size);
+    (s1.shown && s1.groups.some((g) => /^People \(\d+\)$/.test(g)) && s1.rows.some((r) => r === "[PERSON_1]=Yi-Wen Chen") && s1.rows.length === phInPreview && s1.check.includes("lumbar disc herniation"))
+      ? pass(`side panel lists all ${s1.rows.length} hidden values by kind (${s1.groups.join(", ")}) and ${s1.check.length} to check`) : fail(`side panel: ${JSON.stringify(s1).slice(0, 400)} / preview ${phInPreview}`);
+    // click a hidden value: the table jumps to it and outlines it
+    await page.evaluate(() => [...document.querySelectorAll("#sidegroups .srow")].find((r) => /Chih-Hao Lin/.test(r.textContent)).click());
+    const j = await page.evaluate(() => ({ flash: [...document.querySelectorAll("#rows .crow.flash")].map((r) => r.textContent.slice(0, 40)), hl: [...document.querySelectorAll("#rows .ph.hl")].map((b) => b.textContent) }));
+    (j.flash.length === 1 && j.hl.length >= 1 && j.hl.every((t) => t === j.hl[0])) ? pass(`clicking a hidden value jumps to its row and outlines it (${j.hl[0]})`) : fail(`jump: ${JSON.stringify(j)}`);
+    // hide one item from "To check", then hide all the rest: nothing left to check
+    await page.evaluate(() => [...document.querySelectorAll("#sidecheck .ckrow")].find((r) => /lumbar disc herniation/.test(r.textContent)).querySelector("button").click());
+    const s2 = await side();
+    (!s2.check.includes("lumbar disc herniation") && s2.groups.some((g) => /^Health \(1\)$/.test(g)) && !(await PV()).includes("lumbar disc herniation"))
+      ? pass("'Hide' in To check hides it and moves it into its kind (Health)") : fail(`hide one: ${JSON.stringify(s2).slice(0, 300)}`);
+    await page.evaluate(() => document.getElementById("hideallcheck")?.click());
+    const s3 = await side();
+    (!s3.check.length && /nothing left to check/.test(s3.sum)) ? pass(`'Hide all' empties To check: "${s3.sum}"`) : fail(`hide all: ${JSON.stringify(s3).slice(0, 300)}`);
+    // select text -> quick "Hide" hides it at once
+    await page.evaluate(() => {
+      const cell = [...document.querySelectorAll("#rows .pv")].find((c) => /Human Resources Division/.test(c.textContent));
+      const node = [...cell.childNodes].find((n) => n.nodeType === 3 && n.textContent.includes("Human Resources Division"));
+      const i = node.textContent.indexOf("Human Resources Division");
+      const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + "Human Resources Division".length);
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+      cell.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await wait(() => document.getElementById("hidequick").checkVisibility(), null, 5000).catch(() => {});
+    await page.evaluate(() => document.getElementById("hidequick").click());
+    const q = await PV();
+    !q.includes("Human Resources Division") ? pass("selecting text then 'Hide' hides it right away") : fail("quick hide did not hide");
+    await checkContrast("with the side panel");
+    if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-side.png"), clip: { x: 0, y: 0, width: narrow ? 420 : 1280, height: 900 } });
+  }
+
   // User rules: a project code name that no model would recognise as private.
   const RULE_SECRETS = ["Falcon"];
   await page.evaluate(() => {

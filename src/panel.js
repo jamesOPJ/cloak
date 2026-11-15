@@ -143,6 +143,108 @@ function startRowEdit(cell, r) {
   box.setSelectionRange(box.value.length, box.value.length);
 }
 
+// ---------- the side panel: what is left to check, then everything hidden, by kind ----------
+const GROUPS = [["PERSON", "People"], ["ORG", "Companies"], ["PROJECT", "Projects"], ["ADDRESS", "Addresses"], ["EMAIL", "Emails"],
+  ["PHONE", "Phone numbers"], ["MONEY", "Money"], ["ACCOUNT", "Accounts and cards"], ["ID", "ID numbers"], ["DOB", "Dates of birth"],
+  ["SECRET", "Passwords and keys"], ["USER", "Usernames"], ["HOST", "Servers"], ["HEALTH", "Health"], ["LEGAL", "Legal"],
+  ["DEAL", "Business deals"], ["PRIVATE", "Personal"], ["HIDDEN", "Other"], ["CUSTOM", "Your words"]];
+const SOURCE = { rule: "rule", model: "on-device AI", repair: "on-device AI", you: "you", custom: "your rule", list: "your list", topic: "you" };
+function toCheck() {
+  const out = [];
+  for (const t of visibleTopics()) out.push({ text: t.text, kind: "topic", type: t.type, why: `sensitive: ${describeTypes([t.type]).replace(/^1 /, "")}` });
+  for (const t of visibleSuggestions()) if (!out.some((o) => o.text === t)) out.push({ text: t, kind: "sug", why: "looks like a name" });
+  for (const t of visibleForeign()) out.push({ text: t, kind: "for", why: "not English, so not checked" });
+  return out;
+}
+function hideChecked(items) {
+  for (const it of items) {
+    if (it.kind === "topic") S.user.push({ text: it.text, type: it.type, by: "topic" });
+    else S.user.push({ text: it.text, type: it.kind === "for" ? "HIDDEN" : userType(it.text), by: "you" });
+  }
+  recompute();
+}
+function keepChecked(it) {
+  if (it.kind === "topic") S.topicsKept.add(it.text);
+  else S.revealed.add(it.text); // "you chose to show it": listed under Sent as-is, never flagged again
+  recompute();
+}
+let jump = { key: "", i: -1 };
+// Scroll the comparison to the next place this placeholder (or visible word) appears and outline every copy.
+function goTo(key, isPh) {
+  document.querySelectorAll(".hl").forEach((n) => n.classList.remove("hl"));
+  const hits = [];
+  for (const box of [$("rows"), $("taskpreview"), $("revisepreview")]) {
+    for (const n of box.querySelectorAll(isPh ? ".pv .ph, .ph" : ".sug, .topic, .foreign")) {
+      if (n.textContent !== key) continue;
+      n.classList.add("hl");
+      const row = n.closest(".crow") || box;
+      if (!hits.includes(row)) hits.push(row);
+    }
+  }
+  if (isPh) for (const m of $("rows").querySelectorAll("mark.was")) if (m.title === `Hidden as ${key}`) m.classList.add("hl");
+  if (!hits.length) return 0;
+  jump = { key, i: jump.key === key ? (jump.i + 1) % hits.length : 0 };
+  const row = hits[jump.i];
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
+  row.classList.remove("flash");
+  void row.offsetWidth; // restart the animation
+  row.classList.add("flash");
+  return hits.length;
+}
+function renderSide() {
+  const side = $("side");
+  side.hidden = !S.text.trim();
+  if (side.hidden) return;
+  const n = S.names.state;
+  const busy = n === "running" || n === "waiting";
+  const items = busy ? [] : toCheck();
+  // hidden values: one row per placeholder, with every spelling it covers and how often it appears
+  const byPh = new Map();
+  for (const [a, b, ph] of S.pieces || []) {
+    const g = byPh.get(ph) || { ph, values: new Set(), count: 0, at: a };
+    g.values.add(S.doc.slice(a, b));
+    g.count++;
+    byPh.set(ph, g);
+  }
+  $("sidesum").replaceChildren(busy ? "checking…" : items.length ? `${byPh.size} hidden · ${items.length} to check`
+    : el("span", { class: "done" }, `${byPh.size} hidden · nothing left to check`));
+  const ck = $("sidecheck");
+  ck.replaceChildren();
+  if (items.length) {
+    ck.className = "sidesec";
+    ck.append(el("div", { class: "sechead" }, el("span", {}, `To check (${items.length})`),
+      el("button", { class: "ghost small", id: "hideallcheck", onclick: (e) => { e.stopPropagation(); hideChecked(items); } }, "Hide all")));
+    for (const it of items) {
+      ck.append(el("div", { class: `ckrow k-${it.kind}`, title: "Show where it is", onclick: () => goTo(it.text, false) },
+        el("span", { class: "ckt" }, it.text), el("span", { class: "ckwhy" }, it.why),
+        el("span", { class: "ckbtns" },
+          el("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); hideChecked([it]); } }, "Hide"),
+          it.kind === "for" ? null : el("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); keepChecked(it); } }, "Keep"))));
+    }
+  } else ck.className = "";
+  const groups = $("sidegroups");
+  const folded = new Set([...groups.querySelectorAll("details:not([open])")].map((d) => d.dataset.type)); // remember what the user folded
+  groups.replaceChildren();
+  for (const [type, label] of GROUPS) {
+    const list = [...byPh.values()].filter((g) => (isTypePh(g.ph) ? g.ph.match(/^\[([A-Z]+)_/)[1] : "CUSTOM") === type).sort((x, y) => x.at - y.at);
+    if (!list.length) continue;
+    const d = el("details", { class: "sidesec", dataset: { type }, ...(folded.has(type) ? {} : { open: "" }) },
+      el("summary", {}, el("span", {}, `${label} (${list.length})`)));
+    for (const g of list) {
+      const real = S.map.get(g.ph) || [...g.values][0];
+      const others = [...g.values].filter((v) => v !== real);
+      const by = S.byText.get(real) || S.byText.get([...g.values][0]) || "rule";
+      d.append(el("div", { class: "srow", title: `Show where ${g.ph} is (${g.count}×)`, onclick: () => goTo(g.ph, true) },
+        el("button", { class: `ph${isTypePh(g.ph) ? "" : " custom"}`, dataset: { by }, title: "See what it hides",
+          onclick: (e) => { e.stopPropagation(); openReveal([...g.values], g.ph, by, e.target.getBoundingClientRect()); } }, g.ph),
+        el("span", { class: "sval" }, real),
+        el("span", { class: "smeta" }, `×${g.count} · ${SOURCE[by] || by}`),
+        others.length ? el("span", { class: "svar" }, `also: ${others.join(", ")}`) : null));
+    }
+    groups.append(d);
+  }
+}
+
 // ---------- rendering ----------
 // Diff-style: one sentence per row, original left, cloud version right, so long texts never drift apart.
 function renderPreview() {
@@ -456,6 +558,7 @@ function render() {
   renderGate();
   renderTextStep();
   renderPreview();
+  renderSide();
   renderChecks();
   renderAsk();
   renderCopy();
@@ -1163,24 +1266,39 @@ function selectionInPreview() {
 let chipSel = null;
 function showChip() {
   const s = selectionInPreview();
-  const chip = $("hidechip");
-  if (!s || !$("hidemenu").hidden) { chip.hidden = true; chipSel = null; return; }
+  const chip = $("hidechip"), quick = $("hidequick");
+  if (!s || !$("hidemenu").hidden) { chip.hidden = true; quick.hidden = true; chipSel = null; return; }
   chipSel = s;
   chip.hidden = false;
-  const w = chip.offsetWidth || 64;
-  chip.style.left = `${Math.max(8, Math.min(s.rect.right + scrollX - w, innerWidth - w - 8))}px`;
+  quick.hidden = false;
+  const w = chip.offsetWidth || 64, qw = quick.offsetWidth || 50;
+  const left = Math.max(8 + qw + 4, Math.min(s.rect.right + scrollX - w, innerWidth - w - 8));
+  chip.style.left = `${left}px`;
   chip.style.top = `${s.rect.bottom + scrollY + 4}px`;
+  quick.style.left = `${left - qw - 4}px`;
+  quick.style.top = chip.style.top;
 }
 for (const id of ["rows", "taskpreview", "revisepreview"]) {
   $(id).addEventListener("mouseup", () => setTimeout(showChip, 0));
   $(id).addEventListener("keyup", (e) => { if (e.shiftKey) showChip(); });
 }
-document.addEventListener("selectionchange", () => { if (!$("hidechip").hidden && !selectionInPreview()) { $("hidechip").hidden = true; chipSel = null; } });
+document.addEventListener("selectionchange", () => { if (!$("hidechip").hidden && !selectionInPreview()) { $("hidechip").hidden = true; $("hidequick").hidden = true; chipSel = null; } });
 $("hidechip").addEventListener("mousedown", (e) => e.preventDefault()); // keep the selection
+$("hidequick").addEventListener("mousedown", (e) => e.preventDefault());
+// "Hide": hide the selection right away with Cloak's best guess for its kind; change it later from the side panel or "Hide…".
+$("hidequick").addEventListener("click", () => {
+  if (!chipSel) return;
+  const t = chipSel.text;
+  $("hidechip").hidden = true; $("hidequick").hidden = true; chipSel = null;
+  document.getSelection()?.removeAllRanges();
+  S.user.push({ text: t, type: userType(t), by: "you" });
+  recompute();
+});
 $("hidechip").addEventListener("click", () => {
   if (!chipSel) return;
   const { text, rect, range } = chipSel;
   $("hidechip").hidden = true;
+  $("hidequick").hidden = true;
   chipSel = null;
   openMenu(text, range.getBoundingClientRect() || rect, range);
 });

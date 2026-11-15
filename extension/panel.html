@@ -39,9 +39,17 @@
   <section class="step">
     <div class="label spread"><span><b>2</b> Compare, sentence by sentence</span>
       <button id="copyprev" class="ghost small" disabled title="Copy exactly what the cloud would receive">Copy cloud version</button></div>
-    <div id="compare" class="compare" aria-live="polite">
-      <div class="crow chead"><span class="ln"></span><span>Your text</span><span>What the cloud will see</span></div>
-      <div id="rows"><p class="fine empty">Paste your text to see the private version.</p></div>
+    <div class="cmpgrid">
+      <div id="compare" class="compare" aria-live="polite">
+        <div class="crow chead"><span class="ln"></span><span>Your text <span class="fine">· click to edit</span></span><span>What the cloud will see</span></div>
+        <div id="rows"><p class="fine empty">Paste your text to see the private version.</p></div>
+      </div>
+      <!-- everything hidden, in one place: what is left to check first, then each hidden value by kind -->
+      <aside id="side" class="side" aria-label="Hidden items" hidden>
+        <div class="sidehead"><b>Hidden items</b><span id="sidesum" class="fine"></span></div>
+        <div id="sidecheck"></div>
+        <div id="sidegroups"></div>
+      </aside>
     </div>
   </section>
 
@@ -172,6 +180,7 @@
   <div class="menuchoices"><button id="revealkeep" class="primary small">Keep hidden</button>
     <button id="revealsend" title="The cloud will receive the real value">Send the real value</button></div>
 </div>
+<button id="hidequick" class="hidechip quick" hidden title="Hide the selected text now (Cloak picks the kind)">Hide</button>
 <button id="hidechip" class="hidechip" hidden title="Choose what the cloud sees instead of the selected text">Hide…</button>
 <div id="hidemenu" class="menu" hidden role="dialog" aria-label="Hide selected text">
   <div class="menuhead"><div class="menutitle" id="menutitle"></div>
