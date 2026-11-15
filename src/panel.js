@@ -4,7 +4,7 @@ import {
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
   alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
   parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes, TOPIC_TYPES,
-  listSpans, validLists, parseTable, looksLikeHeader, nameColumn, cleanEntries, codeName, nameClusters, LIST_KINDS,
+  listSpans, validLists, parseTable, looksLikeHeader, nameColumn, cleanEntries, codeName, nameClusters, LIST_KINDS, inlineDiff,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -94,8 +94,8 @@ function recompute() {
   S.noRestore = noRestore;
   S.pieces = pieces;
   const parts = masked.split(SEP);
-  S.splitError = parts.length !== 3; // cannot happen unless a span crossed a separator; then nothing may be sent
-  [S.masked, S.maskedTask, S.maskedRevise] = S.splitError ? ["", "", ""] : parts;
+  S.splitError = parts.length !== 3 + histParts().length; // cannot happen unless a span crossed a separator; then nothing may be sent
+  [S.masked, S.maskedTask, S.maskedRevise] = S.splitError ? ["", "", ""] : [parts[0], parts[1], parts[parts.length - 1]];
   S.map = map;
   S.byText = new Map();
   for (const s of allSpans()) if (!S.byText.has(s.text) || s.by === "you") S.byText.set(s.text, s.by);
@@ -722,7 +722,7 @@ addEventListener("resize", autosize);
 // once you pause typing; Ask/Revise only waits for them if pressed before that check finished.
 // (Previously every keystroke in an instruction box locked sending behind "Waiting for the name check".)
 function docParts() {
-  return [S.text, S.task, S.revise].filter((p) => p.trim());
+  return [S.text, S.task, ...histParts(), S.revise].filter((p) => p.trim());
 }
 const instrParts = () => [S.task, S.revise].filter((p) => p.trim());
 
@@ -795,7 +795,9 @@ function onInputChange(src) {
   S.revise = $("revise").value;
   S.seq++;
   S.confirmed = false;
-  S.doc = [S.text, S.task, S.revise].join(SEP); // text first, so placeholders number in reading order
+  // text first, so placeholders number in reading order; earlier follow-ups stay in, so a name keeps the same
+  // placeholder for the whole conversation (Grace Liu is [PERSON_4] in every message, not a different number each time)
+  S.doc = [S.text, S.task, ...histParts(), S.revise].join(SEP);
   S.custom = customSpans(S.doc, S.groups);
   S.list = listSpans(S.doc, S.lists);
   S.rule = ruleSpans(S.doc);
@@ -852,20 +854,44 @@ async function ensureInstructions() {
 }
 
 // ---------- cloud ----------
-// ---------- asking and revising ----------
-// A conversation starts with "Ask cloud Gemini"; each revision adds a version. Everything sent is placeholders only.
+// ---------- the conversation (step 4) ----------
+// "Ask cloud Gemini" starts it with your instruction and the hidden text; then you reply like in any AI chat.
+// Every message is masked on this computer first; the cloud gets the whole conversation, placeholders only,
+// and each answer is restored here.
 const convFresh = () => S.conv && S.conv.key === S.text + SEP + S.task;
-const pct = (x) => Math.round(x * 100);
+// your earlier follow-ups, in order (part of the masked document so placeholders stay the same)
+function histParts() {
+  return convFresh() ? S.conv.turns.filter((t) => t.role === "user" && t.kind === "follow").map((t) => t.original) : [];
+}
 
-async function sendToCloud(task, body) {
+async function sendConversation() {
   S.asking = true;
   renderAsk();
+  renderRevise();
+  renderThread(true);
   try {
-    return await AI.askCloud(task, body);
+    const turns = S.conv.turns.map((t) => ({ role: t.role, text: t.role === "user" ? t.content : t.raw }));
+    return await AI.chatCloud(turns);
   } finally {
     S.asking = false;
     renderAsk();
+    renderRevise();
   }
+}
+function addAnswer(r) {
+  const c = S.conv;
+  const prevAi = [...c.turns].reverse().find((t) => t.role === "model");
+  c.turns.push({ role: "model", raw: r.text, map: new Map(S.map), noRestore: new Set(S.noRestore), ms: r.ms, source: r.source,
+    base: prevAi ? unmask(prevAi.raw, prevAi.map, prevAi.noRestore) : c.original, baseName: prevAi ? "the previous answer" : "your text" });
+  $("result").hidden = false;
+  renderThread();
+  // you are at the reply box or at step 3: bring the new answer's first line into view
+  requestAnimationFrame(() => $("thread").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" }));
+}
+function failNote(where, e) {
+  const msg = `Cloud request failed: ${e?.code || ""} ${String(e?.message || e).slice(0, 160)}`;
+  where.textContent = msg;
+  where.className = where.id === "asknote" ? "fine center warn" : "fine warn";
 }
 
 async function ask() {
@@ -876,131 +902,109 @@ async function ask() {
   }
   if (S.splitError || (needsConfirm() && !S.confirmed)) { render(); return; }
   const masked = S.masked, task = S.maskedTask.trim();
+  S.conv = { key: S.text + SEP + S.task, original: S.text, masked, turns: [{ role: "user", kind: "first", task, text: masked, content: `${task}\n\n---\n${masked}` }] };
+  $("result").hidden = false;
   try {
-    const r = await sendToCloud(task, masked);
-    S.conv = { key: S.text + SEP + S.task, original: S.text, masked, versions: [], cur: 0 };
-    pushVersion(r, `${task}\n\n---\n${masked}`);
+    addAnswer(await sendConversation());
     $("asknote").textContent = "";
   } catch (e) {
-    $("asknote").textContent = `Cloud request failed: ${e?.code || ""} ${String(e?.message || e).slice(0, 160)}`;
-    $("asknote").className = "fine center warn";
+    S.conv.turns.pop();
+    if (!S.conv.turns.length) { S.conv = null; $("result").hidden = true; }
+    renderThread();
+    failNote($("asknote"), e);
   }
 }
 
-// `instr` is already placeholder-only: the masked revision box, or a generated "keep everything" request.
-async function revise(instr) {
+// A reply from the box under the conversation (already masked), or the generated "keep everything" request.
+async function reply(kind, masked, original) {
   const c = S.conv;
-  if (!c || !convFresh() || !instr.trim()) return;
-  const prev = c.versions[c.cur];
-  const task = `Revise your current answer as follows: ${instr.trim()}`;
-  const body = `Original text:\n${c.masked}\n\n---\nYour current answer:\n${prev.raw}`;
-  $("revisenote").textContent = "Revising…";
+  if (!c || !convFresh() || !masked.trim()) return;
+  c.turns.push({ role: "user", kind, content: masked.trim(), original });
+  if (kind === "follow") { $("revise").value = ""; onInputChange("revise"); } // the message is now part of the conversation
+  $("revisenote").textContent = "";
   try {
-    const r = await sendToCloud(task, body);
-    pushVersion(r, `${task}\n\n---\n${body}`);
-    $("revise").value = "";
-    onInputChange("revise");
-    // You are down here at the Revise box; the new version starts above. Say so, and offer the way up.
-    const n = S.conv.versions.length;
-    $("revisenote").replaceChildren(`✓ Version ${n} is ready, compared with version ${n - 1} (highlighted above).`,
-      el("button", { class: "ghost small gotop", onclick: () => $("result").scrollIntoView({ behavior: "smooth", block: "start" }) }, "↑ See it from the top"));
-    requestAnimationFrame(() => $("result").scrollIntoView({ behavior: "smooth", block: "start" }));
+    addAnswer(await sendConversation());
   } catch (e) {
-    $("revisenote").textContent = `Cloud request failed: ${e?.code || ""} ${String(e?.message || e).slice(0, 160)}`;
+    c.turns.pop();
+    if (kind === "follow") { $("revise").value = original; onInputChange("revise"); }
+    renderThread();
+    failNote($("revisenote"), e);
   }
 }
 
-function pushVersion(r, sent) {
+// ---------- chat bubbles ----------
+function bubbleTools(...kids) { return el("span", { class: "btools" }, ...kids); }
+function renderThread(waiting = false) {
+  const box = $("thread");
   const c = S.conv;
-  c.versions.push({ raw: r.text, map: new Map(S.map), noRestore: new Set(S.noRestore), sent, ms: r.ms, source: r.source });
-  c.cur = c.versions.length - 1;
-  $("cmpwith").value = c.cur > 0 ? "prev" : "orig";
-  showVersion(c.cur);
-  $("result").hidden = false;
-  renderRevise();
-  // make it obvious that an answer arrived
-  setTimeout(() => $("result").scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-}
-
-function showVersion(k) {
-  const c = S.conv, v = c.versions[k], n = c.versions.length;
-  c.cur = k;
-  const restored = unmask(v.raw, v.map, v.noRestore);
-  const vsPrev = k > 0 && $("cmpwith").value === "prev";
-  const base = vsPrev ? unmask(c.versions[k - 1].raw, c.versions[k - 1].map, c.versions[k - 1].noRestore) : c.original;
-  const d = wordDiff(base, restored);
-  renderDiffRows(base, restored);
-  const mostlyNew = !d || d.kept < 0.3;
-  $("diffnote").hidden = false;
-  $("diffnote").textContent = !d ? "Too long to highlight the changes."
-    : mostlyNew ? "Mostly new text, so changes are not highlighted."
-    : `Kept about ${pct(d.kept)}% of ${vsPrev ? "the previous version" : "your wording"}. Green = new, red = removed.`;
-  $("showchanges").disabled = mostlyNew;
-  document.querySelector(".answers").classList.toggle("nochanges", mostlyNew || !$("showchanges").checked);
-  $("anslabel").textContent = n > 1 ? `Answer — version ${k + 1} of ${n}` : "Answer";
-  $("ansleft").textContent = vsPrev ? `Version ${k}` : "Your original";
-  $("ansright").textContent = `${n > 1 ? `Version ${k + 1}` : "Answer"} · restored on this computer`;
-  $("cmpwrap").hidden = k === 0;
-  for (const id of ["versions", "versions2"])
-    $(id).replaceChildren(...(n > 1 ? c.versions.map((_, i) => el("button", { "aria-current": String(i === k),
-      title: `Show version ${i + 1}`, onclick: () => showVersion(i) }, String(i + 1))) : []));
-  $("versions2wrap").hidden = n < 2;
-  $("sentraw").textContent = v.sent;
-  $("raw").textContent = v.raw;
-  // Only items from YOUR TEXT count as left out (names you typed in an instruction don't).
-  const fromText = [...v.map.keys()].filter((ph) => c.masked.includes(ph));
-  const dropped = droppedPlaceholders(v.raw, new Map(fromText.map((ph) => [ph, v.map.get(ph)])));
-  $("dropwarn").hidden = !dropped.length;
-  if (dropped.length) {
-    $("dropsummary").textContent = `This version doesn't include ${dropped.length} item${dropped.length === 1 ? "" : "s"} from your text: ${describeDropped(dropped)}.`;
-    $("dropitems").replaceChildren(...dropped.map((ph) => el("li", {}, `${v.map.get(ph)}  (${ph})`)));
-    $("droplist").open = false;
-    $("retrykeep").onclick = () => revise(`Your current answer left out some details. Include every one of these placeholders exactly as written: ${dropped.join(" ")}`);
-  }
-  const where = v.source === "in_cloud" ? "cloud Gemini" : v.source || "cloud";
-  $("resultmeta").textContent = `Hidden on this computer · answered by ${where} in ${(v.ms / 1000).toFixed(1)} s`;
-  const copy = async (btn) => {
-    await navigator.clipboard.writeText(restored);
-    btn.textContent = "Copied";
-    setTimeout(() => { btn.textContent = "Copy answer"; }, 1500);
-  };
-  $("copy").onclick = () => copy($("copy"));
-  $("copy2").onclick = () => copy($("copy2"));
-}
-
-// IDE-style rows: unchanged sentences line up, changed ones sit side by side with word highlights,
-// added/removed ones get an empty (hatched) row on the other side. One table = one scroll for both sides.
-let changeRows = [], changeAt = -1;
-function renderDiffRows(base, restored) {
-  const box = $("anrows");
-  const rows = alignRows(base, restored);
-  const tokens = (list, cls) => list.map((x) => (x.changed ? el("span", { class: cls }, x.t) : x.t));
-  if (!rows) {
-    box.replaceChildren(el("div", { class: "drow mod" }, el("div", { class: "dt l" }, base), el("span", { class: "dn l" }),
-      el("span", { class: "dn r" }), el("div", { class: "dt r" }, restored)));
-  } else {
-    box.replaceChildren(...rows.map((r) => el("div", { class: `drow ${r.kind}` },
-      el("div", { class: "dt l" }, ...(r.kind === "mod" && r.words ? tokens(r.words.a, "del") : [r.a ?? ""])),
-      el("span", { class: "dn l" }, r.aNo == null ? "" : String(r.aNo)),
-      el("span", { class: "dn r" }, r.bNo == null ? "" : String(r.bNo)),
-      el("div", { class: "dt r" }, ...(r.kind === "mod" && r.words ? tokens(r.words.b, "add") : [r.b ?? ""])))));
-  }
-  // a "change" = the first row of each run of changed rows
-  const all = [...box.children];
-  changeRows = all.filter((row, i) => !row.classList.contains("same") && (i === 0 || all[i - 1].classList.contains("same")));
-  changeAt = -1;
-  $("navcount").textContent = changeRows.length ? `${changeRows.length} change${changeRows.length === 1 ? "" : "s"}` : "no changes";
-  $("prevchg").disabled = $("nextchg").disabled = !changeRows.length;
-  $("anstable").scrollTop = 0;
-}
-function goToChange(step) {
-  if (!changeRows.length) return;
-  changeAt = (changeAt + step + changeRows.length) % changeRows.length;
-  const row = changeRows[changeAt], table = $("anstable");
-  for (const r of changeRows) r.classList.remove("focus");
-  row.classList.add("focus");
-  table.scrollTop = row.offsetTop - table.querySelector(".dhead").offsetHeight - 8;
-  $("navcount").textContent = `change ${changeAt + 1} of ${changeRows.length}`;
+  if (!c) { box.replaceChildren(); return; }
+  const lastAi = [...c.turns].map((t, i) => [t, i]).filter(([t]) => t.role === "model").pop()?.[1];
+  const out = [];
+  c.turns.forEach((t, i) => {
+    if (t.role === "user") {
+      const b = el("div", { class: `bubble me${t.kind === "retry" ? " retry" : ""}` }, el("span", { class: "who" }, "You · as sent, hidden on this computer"));
+      if (t.kind === "first") {
+        const task = el("span", { class: "task" }), body = el("span", { class: "sentbody" });
+        renderMasked(task, t.task);
+        renderMasked(body, t.text);
+        b.append(task, body);
+        // a long text starts folded to its first lines
+        if (t.text.length > 600 && !t.open) {
+          body.classList.add("clip");
+          b.append(bubbleTools(el("button", { class: "ghost small", onclick: () => { t.open = true; renderThread(); } }, "Show all you sent")));
+        }
+      } else {
+        const body = el("span", {});
+        renderMasked(body, t.content);
+        b.append(body);
+      }
+      out.push(b);
+      return;
+    }
+    // an answer: real values put back on this computer; optionally the changes, or the text exactly as the cloud sent it
+    const restored = unmask(t.raw, t.map, t.noRestore);
+    const b = el("div", { class: "bubble ai", dataset: { turn: String(i) } }, el("span", { class: "who" }, "Cloud Gemini · restored on this computer"));
+    const content = el("span", { class: "content" });
+    if (t.view === "sent") content.append(t.raw);
+    else if (t.view === "changes") {
+      const d = inlineDiff(t.base, restored);
+      if (!d) content.append(restored);
+      else content.append(...d.parts.map((p) => (p.op === "same" ? p.t : el("span", { class: p.op }, p.t))));
+    } else content.append(restored);
+    b.append(content);
+    if (t.view === "changes") {
+      const d = wordDiff(t.base, restored);
+      b.append(el("span", { class: "diffnote" }, !d ? "Too long to mark the changes." : `Compared with ${t.baseName}: green = new, red = removed (kept about ${Math.round(d.kept * 100)}%).`));
+    }
+    // Only items from YOUR TEXT count as left out (names you typed in a message don't). Shown on the newest answer.
+    if (i === lastAi) {
+      const fromText = [...t.map.keys()].filter((ph) => c.masked.includes(ph));
+      const dropped = droppedPlaceholders(t.raw, new Map(fromText.map((ph) => [ph, t.map.get(ph)])));
+      if (dropped.length) {
+        b.append(el("div", { class: "dropinfo" },
+          el("span", { class: "dropsummary" }, `This answer doesn't include ${dropped.length} item${dropped.length === 1 ? "" : "s"} from your text: ${describeDropped(dropped)}.`),
+          el("button", { class: "ghost small retrykeep", disabled: S.asking ? "" : null,
+            onclick: () => reply("retry", `Your last answer left out some details. Include every one of these placeholders exactly as written: ${dropped.join(" ")}`, "") },
+            "Ask again, keep everything"),
+          el("details", { class: "droplist" }, el("summary", {}, "Show which ones (only you can see this)"),
+            el("ul", {}, ...dropped.map((ph) => el("li", {}, `${t.map.get(ph)}  (${ph})`))))));
+      }
+    }
+    const where = t.source === "in_cloud" ? "cloud Gemini" : t.source || "cloud";
+    const viewBtn = (view, label, title) => el("button", { class: "ghost small", "aria-pressed": String(t.view === view), title,
+      onclick: () => { t.view = t.view === view ? "" : view; renderThread(); } }, label);
+    const copyBtn = el("button", { class: "ghost small copyans", onclick: async () => {
+      await navigator.clipboard.writeText(restored);
+      copyBtn.textContent = "Copied";
+      setTimeout(() => { copyBtn.textContent = "Copy"; }, 1500);
+    } }, "Copy");
+    b.append(bubbleTools(el("span", { class: "meta" }, `${where} · ${(t.ms / 1000).toFixed(1)} s`), copyBtn,
+      viewBtn("changes", "Show changes", `Mark what changed compared with ${t.baseName}`),
+      viewBtn("sent", "As sent", "Exactly what the cloud returned, with placeholders")));
+    out.push(b);
+  });
+  if (waiting) out.push(el("div", { class: "bubble ai typing" }, "Cloud Gemini is answering…"));
+  box.replaceChildren(...out);
 }
 
 function renderRevise() {
@@ -1008,7 +1012,7 @@ function renderRevise() {
   const waiting = n === "running" || n === "waiting";
   const confirm = needsConfirm();
   btn.disabled = S.asking || S.instrBusy || !S.conv || !convFresh() || !S.revise.trim() || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
-  btn.textContent = S.instrBusy && S.revise.trim() ? "Checking your instruction…" : S.asking ? "Revising…" : waiting && S.revise.trim() ? "Waiting for the name check…" : "Revise";
+  btn.textContent = S.instrBusy && S.revise.trim() ? "Checking your message…" : S.asking ? "Sending…" : waiting && S.revise.trim() ? "Waiting for the name check…" : "Send";
   if (!S.asking && S.revise.trim() && confirm && !S.confirmed) $("revisenote").textContent = "Cloak could not check everything. Confirm in step 3 first.";
   else if (!S.asking && $("revisenote").textContent.startsWith("Cloak could not")) $("revisenote").textContent = "";
 }
@@ -1249,14 +1253,15 @@ $("text").addEventListener("blur", () => { if (S.text.trim()) { S.textOpen = fal
 $("editall").addEventListener("click", () => { S.textOpen = true; renderTextStep(); autosize(); $("text").focus(); });
 $("cleartext").addEventListener("click", () => { S.textOpen = true; setText(""); $("text").focus(); });
 $("revise").addEventListener("input", () => onInputChange("revise"));
-$("revisebtn").addEventListener("click", async () => {
-  if (!(await ensureInstructions())) { $("revisenote").textContent = "Your revision could not be checked for names. Try again."; return; }
+const sendReply = async () => {
+  if ($("revisebtn").disabled) return;
+  if (!(await ensureInstructions())) { $("revisenote").textContent = "Your message could not be checked for names. Try again."; return; }
   if (S.splitError || (needsConfirm() && !S.confirmed)) { render(); return; }
-  revise(S.maskedRevise);
-});
-$("cmpwith").addEventListener("change", () => S.conv && showVersion(S.conv.cur));
-$("nextchg").addEventListener("click", () => goToChange(1));
-$("prevchg").addEventListener("click", () => goToChange(-1));
+  reply("follow", S.maskedRevise, S.revise);
+};
+$("revisebtn").addEventListener("click", sendReply);
+// Enter sends (like any chat); Shift+Enter adds a line
+$("revise").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendReply(); } });
 $("task").addEventListener("input", () => onInputChange());
 // ---------- your saved instructions (no built-in presets; saved only in chrome.storage.local) ----------
 function renderSaved() {
@@ -1274,9 +1279,6 @@ $("savetask").addEventListener("click", () => {
   renderPreview();
 });
 $("ask").addEventListener("click", () => ask());
-$("showchanges").addEventListener("change", (e) => {
-  document.querySelector(".answers").classList.toggle("nochanges", !e.target.checked || $("showchanges").disabled);
-});
 $("confirm").addEventListener("change", (e) => { S.confirmed = e.target.checked; renderAsk(); renderCopy(); });
 $("copyprev").addEventListener("click", async () => {
   if ($("copyprev").disabled) return;

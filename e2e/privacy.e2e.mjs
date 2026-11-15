@@ -93,7 +93,9 @@ try {
   const wait = (fn, arg, timeout = 60000) => page.waitForFunction(fn, { timeout, polling: 250 }, arg);
   const PV = () => page.evaluate(() => [...document.querySelectorAll("#rows .pv")].map((e) => e.textContent).join(""));
   // step 4 diff table: left / right column text (sentence rows joined)
-  const ANS = (side) => page.evaluate((c) => [...document.querySelectorAll(`#anrows .dt.${c}`)].map((e) => e.textContent).join(""), side);
+  // step 4 is a conversation: the newest answer bubble, and a click on one of its buttons
+  const ANS = () => page.evaluate(() => [...document.querySelectorAll("#thread .bubble.ai:not(.typing)")].pop()?.querySelector(".content").textContent || "");
+  const lastAiClick = (label) => page.evaluate((l) => [...[...document.querySelectorAll("#thread .bubble.ai:not(.typing)")].pop().querySelectorAll(".btools button")].find((b) => b.textContent === l).click(), label);
   // Check what is ON SCREEN, not just the hidden flag (a CSS display rule once kept "hidden" menus visible).
   const visible = (id) => page.evaluate((i) => document.getElementById(i).checkVisibility(), id);
   const hiddenButShown = () => page.evaluate(() => [...document.querySelectorAll("[hidden]")].filter((e) => e.checkVisibility()).map((e) => e.id || e.className));
@@ -655,21 +657,26 @@ try {
   const typing = await page.evaluate(() => ({ disabled: document.getElementById("ask").disabled, label: document.getElementById("ask").textContent }));
   (!typing.disabled && !/Waiting/.test(typing.label)) ? pass(`typing an instruction doesn't lock sending ("${typing.label}")`) : fail(`instruction typing locked: ${JSON.stringify(typing)}`);
 
-  // Ask the real cloud model with the last sample.
+  // Ask the real cloud model with the last sample. Step 4 is a conversation of chat bubbles.
   const before = bodies.length;
   await page.evaluate(() => { scrollTo(0, 0); document.getElementById("ask").click(); }); // start at the top: the answer must come into view by itself
-  await wait(() => !document.getElementById("result").hidden || /failed/.test(document.getElementById("asknote").textContent), null, 90000);
+  await wait(() => document.querySelector("#thread .bubble.ai:not(.typing)") || /failed/.test(document.getElementById("asknote").textContent), null, 90000);
   const note = await page.$eval("#asknote", (e) => e.textContent);
   if (/failed/.test(note)) fail(`cloud: ${note}`);
   else {
-    const answer = await ANS("r");
-    const raw = await page.$eval("#raw", (e) => e.textContent);
-    const meta = await page.$eval("#resultmeta", (e) => e.textContent);
+    const answer = await ANS();
+    await lastAiClick("As sent");
+    const raw = await ANS();
+    await lastAiClick("As sent");
+    const meta = await page.evaluate(() => [...document.querySelectorAll("#thread .bubble.ai .meta")].pop().textContent);
     pass(`cloud answered: ${meta}`);
     const restored = SAMPLES[3].expected.filter((v) => answer.includes(v));
-    pass(`restored on device: ${restored.length} real values in the answer (${restored.join(", ")})`);
+    pass(`restored on device: ${restored.length} real values in the answer bubble (${restored.join(", ")})`);
     const inRaw = SAMPLES[3].expected.filter((v) => raw.includes(v));
-    if (useFake) (inRaw.length ? fail(`cloud reply contains real values: ${inRaw}`) : pass("cloud reply contains placeholders only"));
+    if (useFake) (inRaw.length ? fail(`cloud reply contains real values: ${inRaw}`) : pass("'As sent' shows the cloud's reply with placeholders only"));
+    const me = await page.evaluate(() => document.querySelector("#thread .bubble.me").textContent);
+    const inMe = SAMPLES[3].expected.filter((v) => me.includes(v));
+    (!inMe.length && /\[PERSON_\d+\]/.test(me)) ? pass("your first bubble shows exactly what was sent: the instruction and the hidden text") : fail(`first bubble: ${inMe.join(", ")} / ${me.slice(0, 120)}`);
   }
   // The name typed only in the instruction was checked before sending (the ask waited for it).
   {
@@ -677,91 +684,83 @@ try {
     (!tp.includes("Rachel Moore") && /\[PERSON_\d+\]/.test(tp)) ? pass(`a name only in the instruction is hidden even when asking right away: "${tp.slice(-60)}"`)
       : fail(`instruction-only name: ${tp}`);
   }
-  // The answer scrolls into view, can be copied from the bottom too, and can be revised again and again.
+  // The answer comes into view, can be copied, and the conversation goes on with protected replies.
   if (!/failed/.test(note)) {
     await new Promise((r) => setTimeout(r, 1500));
-    // in view = the answer's heading is in the upper half of the window (at the very end of the page it can't go higher)
-    const pos = await page.$eval("#result", (e) => ({ top: e.getBoundingClientRect().top, h: innerHeight }));
-    (pos.top >= 0 && pos.top < pos.h / 2) ? pass(`answer scrolled into view (heading at ${Math.round(pos.top)}px of ${pos.h})`)
-      : fail(`answer not scrolled into view (heading at ${Math.round(pos.top)}px of ${pos.h})`);
+    const pos = await page.evaluate(() => { const r = [...document.querySelectorAll("#thread .bubble.ai")].pop().getBoundingClientRect(); return { top: r.top, h: innerHeight }; });
+    (pos.top >= 0 && pos.top < pos.h * 0.75) ? pass(`the answer bubble scrolled into view (at ${Math.round(pos.top)}px of ${pos.h})`)
+      : fail(`answer not scrolled into view (at ${Math.round(pos.top)}px of ${pos.h})`);
     const c2 = await page.evaluate(async () => {
       let got = null;
       Object.defineProperty(navigator.clipboard, "writeText", { value: async (t) => { got = t; }, configurable: true });
-      document.getElementById("copy2").click();
+      [...document.querySelectorAll("#thread .bubble.ai")].pop().querySelector(".copyans").click();
       await new Promise((r) => setTimeout(r, 200));
-      return { got, shown: [...document.querySelectorAll("#anrows .dt.r")].map((e) => e.textContent).join("") };
+      return { got, shown: [...document.querySelectorAll("#thread .bubble.ai")].pop().querySelector(".content").textContent };
     });
-    c2.got && c2.got.replace(/\n/g, "") === c2.shown ? pass("bottom 'Copy answer' copies the answer shown") : fail("bottom copy mismatch");
-    await page.evaluate(() => { const r = document.getElementById("revise"); r.value = "Make it shorter and address it to Grace Liu instead."; r.dispatchEvent(new Event("input")); });
+    c2.got && c2.got === c2.shown ? pass("'Copy' on the bubble copies the answer shown (real values)") : fail("bubble copy mismatch");
+    await page.evaluate(() => { const r = document.getElementById("revise"); r.value = "Make it shorter and address it to Grace Liu instead. Copy tom.reyes@clinic-mail.example."; r.dispatchEvent(new Event("input")); });
     await wait(() => !document.getElementById("revisebtn").disabled, null, 30000);
     const rp = await page.$eval("#revisepreview", (e) => e.textContent);
-    (!rp.includes("Grace Liu") && /\[PERSON_\d+\]/.test(rp)) ? pass(`revision instruction is protected: "${rp}"`) : fail(`revision not masked: ${rp}`);
+    (!rp.includes("Grace Liu") && /\[PERSON_\d+\]/.test(rp)) ? pass(`your reply is protected before sending: "${rp}"`) : fail(`reply not masked: ${rp}`);
     const beforeRev = bodies.length;
     await page.bringToFront(); // smooth scrolling only runs in the front tab
     await page.evaluate(() => document.getElementById("revise").scrollIntoView({ block: "center" }));
     await page.evaluate(() => document.getElementById("revisebtn").click());
-    await wait(() => document.querySelectorAll("#versions button").length === 2, null, 90000).catch(() => {});
+    await wait(() => document.querySelectorAll("#thread .bubble.ai:not(.typing)").length === 2, null, 90000).catch(() => {});
     await new Promise((r) => setTimeout(r, 1500)); // let the scroll finish
-    const seen = await page.evaluate(() => { const r = document.getElementById("anslabel").getBoundingClientRect();
-      return { top: Math.round(r.top), vh: innerHeight, bottom2: document.querySelectorAll("#versions2 button").length,
-        cur2: document.querySelector('#versions2 button[aria-current="true"]')?.textContent, note: document.getElementById("revisenote").textContent }; });
-    (seen.top >= 40 && seen.top < seen.vh - 100 && seen.bottom2 === 2 && seen.cur2 === "2" && /Version 2 is ready/.test(seen.note))
-      ? pass(`after Revise the page scrolls to the new version's top ("${seen.note.slice(0, 40)}…"), and the version switch is also next to Revise`)
-      : fail(`after revise: ${JSON.stringify(seen)}`);
-    const v = await page.evaluate(() => ({ n: document.querySelectorAll("#versions button").length, label: document.getElementById("anslabel").textContent,
-      left: document.getElementById("ansleft").textContent, box: document.getElementById("revise").value }));
-    (v.n === 2 && /version 2 of 2/.test(v.label) && v.left === "Version 1" && v.box === "")
-      ? pass("Revise adds version 2, compared with version 1, and clears the box") : fail(`revise: ${JSON.stringify(v)}`);
-    const revBody = bodies.slice(beforeRev).find((b) => /generateContent/.test(b.url))?.body || "";
-    (/Your current answer/.test(revBody) && !/Grace Liu|Kevin Liu|7730215/.test(revBody))
-      ? pass("revision request carries the previous answer, placeholders only") : fail("revision request content");
-    await page.evaluate(() => { document.getElementById("cmpwith").value = "orig"; document.getElementById("cmpwith").dispatchEvent(new Event("change")); });
-    (await page.$eval("#ansleft", (e) => e.textContent)) === "Your original" ? pass("compare can switch to your original") : fail("compare switch");
-    await page.evaluate(() => document.querySelector("#versions button").click());
-    /version 1 of 2/.test(await page.$eval("#anslabel", (e) => e.textContent)) ? pass("version 1 can be shown again") : fail("version switch");
-    // IDE-style diff: one scroller for both sides, every row's two halves start level, and ↓ jumps to changes.
-    const dt = await page.evaluate(async () => {
-      const table = document.getElementById("anstable"), rows = [...document.querySelectorAll("#anrows .drow")];
-      // wide: both halves start level; narrow: the answer sits right under its original in the same row
-      const level = rows.every((r) => {
-        const L = r.querySelector(".dt.l").getBoundingClientRect(), R = r.querySelector(".dt.r").getBoundingClientRect();
-        return innerWidth > 880 ? Math.abs(L.top - R.top) < 1 : R.top >= L.bottom - 1 && R.top - L.bottom < 4;
-      });
-      const oneScroll = getComputedStyle(table).overflowY === "auto" && !rows.some((r) => getComputedStyle(r.querySelector(".dt.l")).overflowY === "auto");
-      const gutter = rows.filter((r) => r.querySelector(".dn.l").textContent || r.querySelector(".dn.r").textContent).length;
-      const kinds = [...new Set(rows.map((r) => r.className.replace("drow ", "")))];
-      document.getElementById("nextchg").click();
-      const focused = document.querySelectorAll("#anrows .drow.focus").length === 1;
-      return { level, oneScroll, gutter, rows: rows.length, kinds, focused, nav: document.getElementById("navcount").textContent };
+    const conv = await page.evaluate(() => {
+      const bs = [...document.querySelectorAll("#thread .bubble:not(.typing)")];
+      const last = bs[bs.length - 1].getBoundingClientRect();
+      return { kinds: bs.map((b) => (b.classList.contains("me") ? "me" : "ai")), third: bs[2]?.textContent || "", first: bs[0]?.textContent || "",
+        box: document.getElementById("revise").value, top: Math.round(last.top), vh: innerHeight };
     });
-    (dt.level && dt.oneScroll && dt.gutter === dt.rows && dt.focused)
-      ? pass(`answer diff: ${dt.rows} rows on one scroll, line numbers in the middle, kinds ${dt.kinds.join("/")}, "${dt.nav}"`)
-      : fail(`answer diff table: ${JSON.stringify(dt)}`);
+    const ph = (conv.third.match(/\[PERSON_\d+\]/) || [])[0];
+    (conv.kinds.join() === "me,ai,me,ai" && !conv.third.includes("Grace Liu") && ph && conv.first.includes(ph) && conv.box === "" && conv.top >= 0 && conv.top < conv.vh * 0.75)
+      ? pass(`the reply and its answer are new bubbles; Grace Liu is ${ph} in every message; the box is cleared and the answer is in view`)
+      : fail(`conversation: ${JSON.stringify({ ...conv, first: conv.first.slice(0, 80), ph })}`);
+    const revBody = bodies.slice(beforeRev).find((b) => /generateContent/.test(b.url))?.body || "";
+    let roles = [];
+    try { roles = JSON.parse(revBody).contents.map((c) => c.role); } catch { /* checked below */ }
+    (roles.join() === "user,model,user" && !/Grace Liu|Kevin Liu|7730215/.test(revBody))
+      ? pass("the cloud gets the whole conversation (you, answer, you), placeholders only") : fail(`reply request: roles ${roles.join()}`);
+    // a value first seen in an earlier reply keeps its placeholder in the next one, even after a new value comes first
+    await page.evaluate(() => { const r = document.getElementById("revise"); r.value = "Also copy ann.lee@clinic-mail.example and tom.reyes@clinic-mail.example."; r.dispatchEvent(new Event("input")); });
+    await new Promise((r) => setTimeout(r, 400));
+    const third = await page.evaluate(() => [...document.querySelectorAll("#thread .bubble.me")][1]?.textContent || "");
+    const tomPh = (third.match(/\[EMAIL_\d+\]/) || [])[0];
+    const next = await page.$eval("#revisepreview", (e) => e.textContent);
+    (tomPh && new RegExp(`and \\${tomPh.slice(0, -1)}\\]\\.$`).test(next) && !next.includes(`copy ${tomPh}`))
+      ? pass(`a value from an earlier reply keeps its placeholder: tom.reyes is ${tomPh} again ("${next}")`) : fail(`placeholder drift: ${JSON.stringify({ tomPh, next })}`);
+    await page.evaluate(() => { const r = document.getElementById("revise"); r.value = ""; r.dispatchEvent(new Event("input")); });
+    await lastAiClick("Show changes");
+    const ch = await page.evaluate(() => { const b = [...document.querySelectorAll("#thread .bubble.ai")].pop();
+      return { marks: b.querySelectorAll(".content .add, .content .del").length, note: b.querySelector(".diffnote")?.textContent || "" }; });
+    (ch.marks > 0 && /Compared with the previous answer/.test(ch.note)) ? pass(`'Show changes' marks what changed in the bubble (${ch.marks} marks): "${ch.note}"`) : fail(`show changes: ${JSON.stringify(ch)}`);
+    await lastAiClick("Show changes");
   }
 
-  // Step 4 shows your original next to the answer.
-  const ansOrig = await ANS("l");
-  ansOrig === MIXED.replace(/\n/g, "") ? pass("step 4 left column is your original text") : fail("step 4 left column is not the original");
-  // A small grammar fix must show what changed: removed words red on the left, new words green on the right.
+  // A small grammar fix: 'Show changes' marks the removed words red and the new ones green, in the bubble.
   await setText("Please call me tomorow about the the contract , thank you.");
   await settle();
   await setTask("Fix the grammar and spelling. Keep the meaning.");
   await wait(() => !document.getElementById("ask").disabled, null, 30000);
   await page.evaluate(() => document.getElementById("ask").click());
-  await wait(() => !document.getElementById("result").hidden && /tomorrow/.test(document.getElementById("anrows").textContent), null, 90000)
-    .catch(() => {});
-  const diff = await page.evaluate(() => ({ add: document.querySelectorAll("#anrows .dt.r .add").length, del: document.querySelectorAll("#anrows .dt.l .del").length,
-    note: document.getElementById("diffnote").textContent,
-    answer: [...document.querySelectorAll("#anrows .dt.r")].map((e) => e.textContent).join("") }));
-  (diff.add > 0 && diff.del > 0 && /Kept about \d+%/.test(diff.note))
-    ? pass(`grammar fix highlighted: ${diff.del} removed (red), ${diff.add} added (green): "${diff.answer.slice(0, 70)}"`)
-    : fail(`no change highlights: ${JSON.stringify(diff)}`);
+  await wait(() => /tomorrow/.test([...document.querySelectorAll("#thread .bubble.ai:not(.typing)")].pop()?.textContent || ""), null, 90000).catch(() => {});
+  const one = await page.evaluate(() => document.querySelectorAll("#thread .bubble").length);
+  one === 2 ? pass("a new 'Ask' starts a new conversation (2 bubbles)") : fail(`new conversation has ${one} bubbles`);
+  await lastAiClick("Show changes");
+  const diff = await page.evaluate(() => { const b = [...document.querySelectorAll("#thread .bubble.ai")].pop();
+    return { add: b.querySelectorAll(".content .add").length, del: b.querySelectorAll(".content .del").length, note: b.querySelector(".diffnote")?.textContent || "",
+      answer: b.querySelector(".content").textContent }; });
+  (diff.add > 0 && diff.del > 0 && /Compared with your text/.test(diff.note))
+    ? pass(`grammar fix marked in the bubble: ${diff.del} removed (red), ${diff.add} added (green): "${diff.answer.slice(0, 70)}"`)
+    : fail(`no change marks: ${JSON.stringify(diff)}`);
   if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-answer.png"), fullPage: true });
   const sent = bodies.slice(before).filter((b) => /generateContent|generativelanguage|firebasevertexai/.test(b.url));
   if (!sent.length) fail("no cloud request was captured");
 
   // The privacy assertion: nothing sensitive in ANY request body the panel ever sent.
-  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...FOREIGN_SECRETS, ...INSTR_ONLY];
+  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...FOREIGN_SECRETS, ...INSTR_ONLY, "tom.reyes@clinic-mail.example"];
   const leaked = useFake ? all.filter((v) => bodies.some((b) => b.body.includes(v))) : [];
   if (useFake) (leaked.length ? fail(`LEAKED in network requests: ${leaked.join(" ; ")}`) : pass(`0 of ${all.length} sensitive values in ${bodies.length} network request bodies`));
   if (useFake) {
@@ -819,14 +818,14 @@ try {
     await dp.evaluate(() => { const i = document.getElementById("task"); i.value = "Rewrite this more politely."; i.dispatchEvent(new Event("input")); });
     await dp.waitForFunction(() => !document.getElementById("ask").disabled, { polling: 250, timeout: 30000 });
     await dp.evaluate(() => document.getElementById("ask").click());
-    await dp.waitForFunction(() => !document.getElementById("result").hidden, { polling: 250, timeout: 30000 });
-    const w1 = await dp.evaluate(() => ({ shown: document.getElementById("dropwarn").checkVisibility(), text: document.getElementById("dropsummary").textContent,
-      items: [...document.querySelectorAll("#dropitems li")].map((li) => li.textContent) }));
+    await dp.waitForFunction(() => document.querySelector("#thread .bubble.ai:not(.typing)"), { polling: 250, timeout: 30000 });
+    const w1 = await dp.evaluate(() => { const d = [...document.querySelectorAll("#thread .bubble.ai")].pop().querySelector(".dropinfo");
+      return { shown: !!d && d.checkVisibility(), text: d?.querySelector(".dropsummary").textContent || "", items: [...(d?.querySelectorAll("li") || [])].map((li) => li.textContent) }; });
     (w1.shown && /doesn't include \d+ items/.test(w1.text) && w1.items.some((i) => i.includes("$185,000")))
       ? pass(`dropped details are flagged: "${w1.text}"`) : fail(`no drop warning: ${JSON.stringify(w1)}`);
-    await dp.evaluate(() => { document.getElementById("result").hidden = true; document.getElementById("retrykeep").click(); });
-    await dp.waitForFunction(() => !document.getElementById("result").hidden, { polling: 250, timeout: 30000 });
-    const w2 = await dp.evaluate(() => document.getElementById("dropwarn").checkVisibility());
+    await dp.evaluate(() => [...document.querySelectorAll("#thread .bubble.ai")].pop().querySelector(".retrykeep").click());
+    await dp.waitForFunction(() => document.querySelectorAll("#thread .bubble.ai:not(.typing)").length === 2, { polling: 250, timeout: 30000 });
+    const w2 = await dp.evaluate(() => !![...document.querySelectorAll("#thread .bubble.ai")].pop().querySelector(".dropinfo"));
     const retryBody = asked[asked.length - 1] || "";
     (/Include every one of these placeholders/.test(retryBody) && /\[MONEY_1\]/.test(retryBody) && !/185,000/.test(retryBody) && !w2)
       ? pass("'Ask again, keep everything' asks for the missing placeholders (no real values) and the warning clears")
@@ -873,8 +872,8 @@ try {
     (!LNAMES.some((n) => pv1.includes(n)) && /Your lists: 4 hidden/.test(c1) && /^Dear \[PERSON_1\], \[PERSON_2\] and \[PERSON_3\] will review it with \[PERSON_1\]\. \[PERSON_4\] supports\.$/.test(pv1))
       ? pass(`each list entry gets its own placeholder, "Yi-Wen" shares Yi-Wen Chen's: "${pv1}"`) : fail(`list preview: ${pv1} / ${c1}`);
     await lp.evaluate(() => document.getElementById("ask").click());
-    await lw(() => !document.getElementById("result").hidden);
-    const ans = await lp.evaluate(() => [...document.querySelectorAll("#anrows .dt.r")].map((e) => e.textContent).join(""));
+    await lw(() => document.querySelector("#thread .bubble.ai:not(.typing)"));
+    const ans = await lp.evaluate(() => [...document.querySelectorAll("#thread .bubble.ai:not(.typing)")].pop().querySelector(".content").textContent);
     ans.includes("Reverse order: Mei Chen / Grace Park / Kevin Liu / Yi-Wen Chen.")
       ? pass(`an answer that reorders the people restores each one exactly: "${ans.trim()}"`) : fail(`list restore: ${ans}`);
     // stable code names

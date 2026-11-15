@@ -4,7 +4,7 @@ import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
   droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
   parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes,
-  parseTable, looksLikeHeader, nameColumn, cleanEntries, validLists, listSpans, codeName, nameClusters,
+  parseTable, looksLikeHeader, nameColumn, cleanEntries, validLists, listSpans, codeName, nameClusters, inlineDiff,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -555,4 +555,16 @@ test("on-device names: 'Hope Davis' found does not hide 'Hope you are well' (see
   // the model listing the first name on its own as well
   const b = pipeline(text, "PERSON: Hope\nPERSON: Hope Davis\nPERSON: Mark\nPERSON: Mark Olsen").masked;
   assert.ok(b.includes("Hope you are well") && b.includes("Mark the date") && !/Hope Davis|Mark Olsen/.test(b), b);
+});
+
+test("inline diff for a chat bubble: the new text with removed and added words marked in place", () => {
+  const d = inlineDiff("Please call me tomorow about the the contract , thank you.", "Please call me tomorrow about the contract, thank you.");
+  const added = d.parts.filter((p) => p.op === "add").map((p) => p.t).join("|"), removed = d.parts.filter((p) => p.op === "del").map((p) => p.t).join("|");
+  assert.ok(/tomorrow/.test(added) && /tomorow/.test(removed), JSON.stringify(d.parts));
+  // dropping the removed parts gives back exactly the new text
+  assert.equal(d.parts.filter((p) => p.op !== "del").map((p) => p.t).join("").replace(/\s+/g, " ").trim(), "Please call me tomorrow about the contract, thank you.");
+  assert.equal(inlineDiff("same text here", "same text here").parts.every((p) => p.op === "same"), true);
+  // removed words never stick to their neighbours ("metomorow" was shown in a bubble)
+  const shown = d.parts.map((p) => p.t).join("");
+  assert.ok(/me tomorow tomorrow about/.test(shown) && /the the contract/.test(shown), shown);
 });

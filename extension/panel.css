@@ -425,3 +425,23 @@ input.mini.find { width: 100%; margin: 4px 0; }
 ::highlight(cloak-pending) { background-color: #f6c453; color: #1b2233; }
 /* a primary button inside a choice row keeps its filled look (it was white text on a transparent background) */
 .menuchoices button.primary { background: var(--navy); color: var(--navy-ink); border-color: var(--navy); font-weight: 600; }
+
+/* ---------- step 4: the conversation, as chat bubbles ---------- */
+.thread { display: grid; gap: 12px; margin: 8px 0 12px; }
+.bubble { max-width: min(880px, 90%); border-radius: 14px; padding: 10px 14px; font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); scroll-margin-top: 70px; }
+.bubble.me { justify-self: end; background: color-mix(in srgb, var(--navy) 7%, var(--card)); border-bottom-right-radius: 4px; }
+.bubble.ai { justify-self: start; background: var(--card); border-bottom-left-radius: 4px; }
+.bubble .who { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; white-space: normal; }
+.bubble .task { font-weight: 600; }
+.bubble .sentbody { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.bubble .sentbody.clip { max-height: 11em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+.bubble .btools { display: flex; justify-content: flex-start; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; white-space: normal; }
+.bubble .btools .meta { font-size: 11.5px; color: var(--muted); margin-right: 4px; }
+.bubble .btools button[aria-pressed="true"] { background: var(--navy); color: var(--navy-ink); border-color: var(--navy); }
+.bubble .dropinfo { margin: 8px 0 0; white-space: normal; }
+.bubble .diffnote { display: block; font-size: 11.5px; color: var(--muted); margin-top: 4px; white-space: normal; }
+.bubble.typing { color: var(--muted); font-style: italic; }
+.composer { position: sticky; bottom: 0; z-index: 3; background: var(--bg); padding: 8px 0 6px; border-top: 1px solid var(--line); }
+.composer textarea { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; min-height: 0; }
+.composer #revisenote { margin: 4px 0 0; }

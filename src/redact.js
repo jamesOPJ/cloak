@@ -599,7 +599,31 @@ export function wordDiff(a, b, maxWords = 1500) {
   }
   const keepA = new Set(kept.map(([i]) => wa[i])), keepB = new Set(kept.map(([, j]) => wb[j]));
   const mark = (tokens, keep) => tokens.map((t, i) => ({ t, changed: /\S/.test(t) && !keep.has(i) }));
-  return { a: mark(ta, keepA), b: mark(tb, keepB), kept: kept.length / Math.max(1, Math.max(n, m)), light: rawKept >= 0.7 };
+  return { a: mark(ta, keepA), b: mark(tb, keepB), kept: kept.length / Math.max(1, Math.max(n, m)), light: rawKept >= 0.7,
+    pairs: kept.map(([i, j]) => [wa[i], wb[j]]) };
+}
+// One stream for a chat bubble: the new text with removed words (del) and added words (add) marked in place.
+export function inlineDiff(a, b) {
+  const d = wordDiff(a, b);
+  if (!d) return null;
+  const out = [];
+  const push = (t, op) => { const last = out[out.length - 1]; if (last && last.op === op) last.t += t; else out.push({ t, op }); };
+  let ia = 0, ib = 0;
+  for (const [pa, pb] of [...d.pairs, [d.a.length, d.b.length]]) {
+    const gone = d.a.slice(ia, pa).filter((x) => x.changed).map((x) => x.t);
+    const seg = d.b.slice(ib, pb);
+    let k = 0;
+    while (k < seg.length && !/\S/.test(seg[k].t)) push(seg[k++].t, "same"); // the space before the change first
+    if (gone.length) {
+      if (out.length && !/\s$/.test(out[out.length - 1].t)) push(" ", "same");
+      push(gone.join(" "), "del");
+      if (k < seg.length || pb < d.b.length) push(" ", "same");
+    }
+    for (; k < seg.length; k++) push(seg[k].t, seg[k].changed ? "add" : "same");
+    if (pb < d.b.length) push(d.b[pb].t, "same");
+    ia = pa + 1; ib = pb + 1;
+  }
+  return { parts: out, kept: d.kept };
 }
 
 // What the answer left out, grouped by kind, for a warning like "left out 2 ID numbers, 1 date of birth".

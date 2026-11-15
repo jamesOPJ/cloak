@@ -135,55 +135,17 @@
   </section>
 
   <section id="result" class="step" hidden>
-    <div class="label spread"><span><b>4</b> <span id="anslabel">Answer</span></span>
-      <span class="ansbtns">
-        <label class="fine"><input type="checkbox" id="showchanges" checked> Highlight changes</label>
-        <button id="copy" class="ghost small">Copy answer</button>
-      </span></div>
-    <div class="vbar">
-      <span id="versions" class="chips versions" aria-label="Versions"></span>
-      <span class="nav" id="navwrap"><span id="navcount" class="fine"></span>
-        <button id="prevchg" class="iconbtn" title="Previous change" aria-label="Previous change">↑</button>
-        <button id="nextchg" class="iconbtn" title="Next change" aria-label="Next change">↓</button></span>
-      <label class="fine cmp" id="cmpwrap" hidden>Compare with
-        <select id="cmpwith"><option value="prev">the previous version</option><option value="orig">your original</option></select></label>
-    </div>
-    <div id="dropwarn" class="dropinfo" hidden>
-      <span id="dropsummary"></span>
-      <button id="retrykeep" class="ghost small">Ask again, keep everything</button>
-      <details id="droplist"><summary>Show which ones (only you can see this)</summary><ul id="dropitems"></ul></details>
-    </div>
-    <p id="diffnote" class="fine" hidden></p>
-    <!-- One scroll for both sides (like an IDE diff): sentence rows, line numbers in the middle, gaps padded. -->
-    <div id="anstable" class="dtable answers" role="table" aria-label="Your text and the answer, side by side">
-      <div class="drow dhead" role="row"><span class="dt l" id="ansleft">Your original</span><span class="dn l"></span>
-        <span class="dn r"></span><span class="dt r" id="ansright">Answer · restored on this computer</span></div>
-      <div id="anrows"></div>
-    </div>
-    <div class="ansfoot">
-      <p id="resultmeta" class="fine"></p>
-      <span class="footright">
-        <!-- the same version switch as at the top, next to Revise where you are when a new version arrives -->
-        <span id="versions2wrap" class="fine" hidden>Version <span id="versions2" class="chips versions" aria-label="Versions"></span></span>
-        <button id="copy2" class="ghost small">Copy answer</button>
-      </span>
-    </div>
-    <div class="revise">
-      <label for="revise" class="label sub">Revise this answer <span class="fine">as many times as you like · protected too</span></label>
-      <textarea id="revise" rows="2" placeholder="e.g. Make it shorter. / Use a warmer tone. / Put the account number back."></textarea>
+    <div class="label spread"><span><b>4</b> Conversation <span class="fine">everything you send is hidden first · answers are restored on this computer</span></span></div>
+    <!-- chat bubbles: what you sent (placeholders) on the right, the answer (real values put back here) on the left -->
+    <div id="thread" class="thread" aria-live="polite"></div>
+    <div class="composer">
+      <textarea id="revise" rows="2" placeholder="Reply or ask for changes… e.g. Make it shorter.  (Enter sends · Shift+Enter for a new line · protected too)"></textarea>
       <div class="taskrow">
         <p class="fine sentas" id="revsentas" hidden>Sent as: <span id="revisepreview" class="inlineprev"></span></p>
-        <button id="revisebtn" class="primary small" disabled>Revise</button>
+        <button id="revisebtn" class="primary small" disabled>Send</button>
       </div>
       <p id="revisenote" class="fine"></p>
     </div>
-    <details id="rawwrap">
-      <summary>What the cloud actually received and returned</summary>
-      <div class="cols">
-        <div><div class="label sub">Sent</div><pre id="sentraw" class="answer raw"></pre></div>
-        <div><div class="label sub">Returned</div><pre id="raw" class="answer raw"></pre></div>
-      </div>
-    </details>
   </section>
 </main>
 

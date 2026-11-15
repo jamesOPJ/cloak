@@ -182,3 +182,10 @@ export async function askCloud(task, maskedText) {
   const r = await cloudModel().generateContent(`${task.trim()}\n\n---\n${maskedText}`);
   return { text: r.response.text(), ms: Math.round(performance.now() - t0), source: r.response.inferenceSource };
 }
+
+/** Cloud only. A whole conversation: [{ role: "user" | "model", text }]. Every user text is placeholders only. */
+export async function chatCloud(turns) {
+  const t0 = performance.now();
+  const r = await cloudModel().generateContent({ contents: turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] })) });
+  return { text: r.response.text(), ms: Math.round(performance.now() - t0), source: r.response.inferenceSource };
+}
