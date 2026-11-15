@@ -293,6 +293,11 @@ body { max-width: 1640px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 .ckrow .ckwhy { grid-column: 1; font-size: 11.5px; color: var(--muted); }
 .ckrow .ckbtns { grid-column: 2; grid-row: 1 / 3; display: flex; gap: 4px; }
 .ckrow .ckbtns button { padding: 2px 8px; font-size: 12px; }
+.ckrow.done { border-left-color: var(--green); opacity: .8; }
+.ckrow.done.kept { border-left-color: var(--muted); }
+.ckrow.done .ckwhy .ph { font-size: 10.5px; }
+.checksec .allbtns { display: flex; gap: 4px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.checksec .allbtns button { padding: 1px 8px; font-size: 12px; }
 .hidechip.quick { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
 @media (max-width: 900px) {
   .cmpgrid { grid-template-columns: minmax(0, 1fr); }

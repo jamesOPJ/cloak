@@ -351,14 +351,33 @@ try {
     await page.evaluate(() => [...document.querySelectorAll("#sidegroups .srow")].find((r) => /Chih-Hao Lin/.test(r.textContent)).click());
     const j = await page.evaluate(() => ({ flash: [...document.querySelectorAll("#rows .crow.flash")].map((r) => r.textContent.slice(0, 40)), hl: [...document.querySelectorAll("#rows .ph.hl")].map((b) => b.textContent) }));
     (j.flash.length === 1 && j.hl.length >= 1 && j.hl.every((t) => t === j.hl[0])) ? pass(`clicking a hidden value jumps to its row and outlines it (${j.hl[0]})`) : fail(`jump: ${JSON.stringify(j)}`);
-    // hide one item from "To check", then hide all the rest: nothing left to check
-    await page.evaluate(() => [...document.querySelectorAll("#sidecheck .ckrow")].find((r) => /lumbar disc herniation/.test(r.textContent)).querySelector("button").click());
-    const s2 = await side();
-    (!s2.check.includes("lumbar disc herniation") && s2.groups.some((g) => /^Health \(1\)$/.test(g)) && !(await PV()).includes("lumbar disc herniation"))
-      ? pass("'Hide' in To check hides it and moves it into its kind (Health)") : fail(`hide one: ${JSON.stringify(s2).slice(0, 300)}`);
+    // To check: a decision stays listed there (marked, with Undo) and does not move into a kind below
+    const ckRow = (t) => `[...document.querySelectorAll("#sidecheck .ckrow")].find((r) => r.querySelector(".ckt").textContent === ${JSON.stringify(t)})`;
+    const ckState = () => page.evaluate(() => ({ head: document.querySelector("#sidecheck summary")?.textContent || "",
+      rows: [...document.querySelectorAll("#sidecheck .ckrow")].map((r) => `${r.querySelector(".ckt").textContent}|${r.classList.contains("hidden") ? "hidden" : r.classList.contains("kept") ? "kept" : "open"}`),
+      groups: [...document.querySelectorAll("#sidegroups details > summary")].map((e) => e.textContent), sum: document.getElementById("sidesum").textContent }));
+    await page.evaluate((js) => eval(js).querySelector("button").click(), ckRow("lumbar disc herniation"));
+    const s2 = await ckState();
+    (s2.rows.includes("lumbar disc herniation|hidden") && !s2.groups.some((g) => /^Health/.test(g)) && !(await PV()).includes("lumbar disc herniation"))
+      ? pass(`'Hide' in To check hides it and it stays listed there as hidden ("${s2.head}"), not moved into a kind`) : fail(`hide one: ${JSON.stringify(s2).slice(0, 400)}`);
+    await page.evaluate((js) => eval(js).querySelector(".undo").click(), ckRow("lumbar disc herniation"));
+    const s2b = await ckState();
+    (s2b.rows.includes("lumbar disc herniation|open") && (await PV()).includes("lumbar disc herniation")) ? pass("Undo puts it back to be checked (visible again)") : fail(`undo: ${JSON.stringify(s2b).slice(0, 300)}`);
+    // To check folds like the kinds below
+    await page.evaluate(() => document.querySelector("#sidecheck summary").click());
+    const foldedCk = await page.evaluate(() => !document.querySelector("#sidecheck .ckrow").checkVisibility());
+    await page.evaluate(() => document.querySelector("#sidecheck summary").click());
+    foldedCk ? pass("To check folds and opens like the other sections") : fail("To check did not fold");
+    // Keep all, then undo one and Hide all
+    await page.evaluate(() => document.getElementById("keepallcheck").click());
+    const s3 = await ckState();
+    (s3.rows.length && s3.rows.every((r) => /\|(kept|open)$/.test(r)) && s3.rows.some((r) => r.endsWith("|kept")) && (await PV()).includes("lumbar disc herniation"))
+      ? pass(`'Keep all' keeps every open item visible and marks it kept ("${s3.head}")`) : fail(`keep all: ${JSON.stringify(s3).slice(0, 400)}`);
+    await page.evaluate((js) => eval(js).querySelector(".undo").click(), ckRow("lumbar disc herniation"));
     await page.evaluate(() => document.getElementById("hideallcheck")?.click());
-    const s3 = await side();
-    (!s3.check.length && /nothing left to check/.test(s3.sum)) ? pass(`'Hide all' empties To check: "${s3.sum}"`) : fail(`hide all: ${JSON.stringify(s3).slice(0, 300)}`);
+    const s4 = await ckState();
+    (/To check \(0\)/.test(s4.head) && s4.rows.includes("lumbar disc herniation|hidden") && /nothing left to check/.test(s4.sum))
+      ? pass(`'Hide all' hides what is still open; nothing left to check: "${s4.sum}"`) : fail(`hide all: ${JSON.stringify(s4).slice(0, 400)}`);
     // select text -> quick "Hide" hides it at once
     await page.evaluate(() => {
       const cell = [...document.querySelectorAll("#rows .pv")].find((c) => /Human Resources Division/.test(c.textContent));

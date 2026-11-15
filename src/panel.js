@@ -11,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 const PH = new RegExp(`\\[(${TYPES.join("|")})_(\\d+)\\]`, "g");
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const BY_LABEL = { rule: "a fixed rule", model: "on-device AI", repair: "on-device AI (misread name, fixed)", you: "you", custom: "your rule",
-  topic: "you (sensitive topic found on this computer)", list: "your list" };
+  topic: "you (sensitive topic found on this computer)", list: "your list", check: "you (from To check)" };
 const isTypePh = (k) => /^\[[A-Z]+_\d+\]$/.test(k);
 
 // Preview mode (panel.html?preview=consent|downloading|locked) shows the first-run screens on a computer
@@ -39,6 +39,8 @@ const S = {
   topicRule: [], topicModel: [], topicError: null, topicsKept: new Set(),
   lists: [], list: [], // imported lists (saved) and the spans they produce in the current text
   editing: null,   // { start, end } of the row being edited in place, or null
+  checked: new Map(), // "To check" decisions for this text: text -> { kind, type, why, decision: "hidden" | "kept" }
+  checkFolded: false,
   textOpen: true,  // step 1's big text box is shown (always when empty; folds away once there is text)
 };
 
@@ -148,7 +150,7 @@ const GROUPS = [["PERSON", "People"], ["ORG", "Companies"], ["PROJECT", "Project
   ["PHONE", "Phone numbers"], ["MONEY", "Money"], ["ACCOUNT", "Accounts and cards"], ["ID", "ID numbers"], ["DOB", "Dates of birth"],
   ["SECRET", "Passwords and keys"], ["USER", "Usernames"], ["HOST", "Servers"], ["HEALTH", "Health"], ["LEGAL", "Legal"],
   ["DEAL", "Business deals"], ["PRIVATE", "Personal"], ["HIDDEN", "Other"], ["CUSTOM", "Your words"]];
-const SOURCE = { rule: "rule", model: "on-device AI", repair: "on-device AI", you: "you", custom: "your rule", list: "your list", topic: "you" };
+const SOURCE = { rule: "rule", model: "on-device AI", repair: "on-device AI", you: "you", custom: "your rule", list: "your list", topic: "you", check: "you" };
 function toCheck() {
   const out = [];
   for (const t of visibleTopics()) out.push({ text: t.text, kind: "topic", type: t.type, why: `sensitive: ${describeTypes([t.type]).replace(/^1 /, "")}` });
@@ -157,16 +159,29 @@ function toCheck() {
   const q = $("sidefind").value.trim().toLowerCase();
   return q ? out.filter((x) => x.text.toLowerCase().includes(q)) : out;
 }
+// Decisions stay listed under To check (marked, with Undo), so the list doubles as a record of what you
+// reviewed; they do not move into the kinds below.
 function hideChecked(items) {
   for (const it of items) {
     if (it.kind === "topic") S.user.push({ text: it.text, type: it.type, by: "topic" });
-    else S.user.push({ text: it.text, type: it.kind === "for" ? "HIDDEN" : userType(it.text), by: "you" });
+    else S.user.push({ text: it.text, type: it.kind === "for" ? "HIDDEN" : userType(it.text), by: "check" });
+    S.checked.set(it.text, { ...it, decision: "hidden" });
   }
   recompute();
 }
-function keepChecked(it) {
-  if (it.kind === "topic") S.topicsKept.add(it.text);
-  else S.revealed.add(it.text); // "you chose to show it": listed under Sent as-is, never flagged again
+function keepChecked(items) {
+  for (const it of items) {
+    if (it.kind === "for") continue; // text Cloak could not read can't be "kept" here (the send step asks for a confirmation)
+    if (it.kind === "topic") S.topicsKept.add(it.text);
+    else S.revealed.add(it.text); // "you chose to show it": listed under Sent as-is, never flagged again
+    S.checked.set(it.text, { ...it, decision: "kept" });
+  }
+  recompute();
+}
+function undoChecked(it) {
+  if (it.decision === "hidden") S.user = S.user.filter((s) => !(s.text === it.text && (s.by === "check" || s.by === "topic")));
+  else { S.topicsKept.delete(it.text); S.revealed.delete(it.text); }
+  S.checked.delete(it.text);
   recompute();
 }
 let jump = { key: "", i: -1 };
@@ -176,7 +191,7 @@ function goTo(key, isPh) {
   document.querySelectorAll(".crow.flash").forEach((n) => n.classList.remove("flash")); // only the current jump is lit
   const hits = [];
   for (const box of [$("rows"), $("taskpreview"), $("revisepreview")]) {
-    for (const n of box.querySelectorAll(isPh ? ".pv .ph, .ph" : ".sug, .topic, .foreign")) {
+    for (const n of box.querySelectorAll(isPh ? ".pv .ph, .ph" : ".sug, .topic, .foreign, .revealed")) {
       if (n.textContent !== key) continue;
       n.classList.add("hl");
       const row = n.closest(".crow") || box;
@@ -213,23 +228,38 @@ function renderSide() {
     : el("span", { class: "done" }, `${byPh.size} hidden · nothing left to check`));
   const ck = $("sidecheck");
   ck.replaceChildren();
-  if (items.length) {
-    ck.className = "sidesec";
-    ck.append(el("div", { class: "sechead" }, el("span", {}, `To check (${items.length})`),
-      el("button", { class: "ghost small", id: "hideallcheck", onclick: (e) => { e.stopPropagation(); hideChecked(items); } }, "Hide all")));
+  const q0 = $("sidefind").value.trim().toLowerCase();
+  const done = busy ? [] : [...S.checked.values()].filter((d) => occursIn(S.doc, d.text) && (!q0 || d.text.toLowerCase().includes(q0)));
+  const phOf = (t) => [...byPh.values()].find((g) => g.values.has(t))?.ph || "";
+  if (items.length || done.length) {
+    const d = el("details", { class: "sidesec checksec", ...(S.checkFolded ? {} : { open: "" }),
+      ontoggle: (e) => { S.checkFolded = !e.target.open; } },
+      el("summary", {}, el("span", {}, `To check (${items.length})${done.length ? ` · ${done.length} done` : ""}`),
+        items.length ? el("span", { class: "allbtns" },
+          el("button", { class: "ghost small", id: "keepallcheck", onclick: (e) => { e.preventDefault(); e.stopPropagation(); keepChecked(items); } }, "Keep all"),
+          el("button", { class: "ghost small", id: "hideallcheck", onclick: (e) => { e.preventDefault(); e.stopPropagation(); hideChecked(items); } }, "Hide all")) : null));
     for (const it of items) {
-      ck.append(el("div", { class: `ckrow k-${it.kind}`, title: "Show where it is", onclick: () => goTo(it.text, false) },
+      d.append(el("div", { class: `ckrow k-${it.kind}`, title: "Show where it is", onclick: () => goTo(it.text, false) },
         el("span", { class: "ckt" }, it.text), el("span", { class: "ckwhy" }, it.why),
         el("span", { class: "ckbtns" },
           el("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); hideChecked([it]); } }, "Hide"),
-          it.kind === "for" ? null : el("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); keepChecked(it); } }, "Keep"))));
+          it.kind === "for" ? null : el("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); keepChecked([it]); } }, "Keep"))));
     }
-  } else ck.className = "";
+    for (const it of done) {
+      const ph = it.decision === "hidden" ? phOf(it.text) : "";
+      d.append(el("div", { class: `ckrow done ${it.decision}`, title: "Show where it is", onclick: () => (ph ? goTo(ph, true) : goTo(it.text, false)) },
+        el("span", { class: "ckt" }, it.text),
+        el("span", { class: "ckwhy" }, it.decision === "hidden" ? ["hidden as ", ph ? el("span", { class: "ph" }, ph) : "a placeholder"] : "kept: sent as written"),
+        el("span", { class: "ckbtns" }, el("button", { class: "ghost undo", onclick: (e) => { e.stopPropagation(); undoChecked(it); } }, "Undo"))));
+    }
+    ck.append(d);
+  }
   const groups = $("sidegroups");
   const folded = new Set([...groups.querySelectorAll("details:not([open])")].map((d) => d.dataset.type)); // remember what the user folded
   groups.replaceChildren();
   const q = $("sidefind").value.trim().toLowerCase(), mode = $("sidesort").value;
-  const all = [...byPh.values()].filter((g) => !q || g.ph.toLowerCase().includes(q) || [...g.values].some((v) => v.toLowerCase().includes(q)));
+  const fromCheck = (g) => [...g.values].every((v) => S.checked.get(v)?.decision === "hidden"); // listed under To check instead
+  const all = [...byPh.values()].filter((g) => !fromCheck(g) && (!q || g.ph.toLowerCase().includes(q) || [...g.values].some((v) => v.toLowerCase().includes(q))));
   const kindOf = (g) => (isTypePh(g.ph) ? g.ph.match(/^\[([A-Z]+)_/)[1] : "CUSTOM");
   const realOf = (g) => S.map.get(g.ph) || [...g.values][0];
   // "By kind": one folding section per kind; the other orders: one flat list
@@ -761,6 +791,7 @@ function onInputChange(src) {
   S.rule = ruleSpans(S.doc);
   S.user = S.user.filter((s) => occursIn(S.doc, s.text));
   S.revealed = new Set([...S.revealed].filter((t) => occursIn(S.doc, t)));
+  for (const t of [...S.checked.keys()]) if (!occursIn(S.doc, t)) S.checked.delete(t);
   S.topicRule = topicRuleSpans(S.doc).map((x) => ({ ...x, by: "rule" }));
   S.topicsKept = new Set([...S.topicsKept].filter((t) => occursIn(S.doc, t)));
   if (src !== "revise") $("result").hidden = true;
