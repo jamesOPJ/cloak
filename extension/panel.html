@@ -45,10 +45,23 @@
         <div id="rows"><p class="fine empty">Paste your text to see the private version.</p></div>
       </div>
       <!-- everything hidden, in one place: what is left to check first, then each hidden value by kind -->
+      <div id="sideslot" aria-hidden="true"></div>
       <aside id="side" class="side" aria-label="Hidden items" hidden>
-        <div class="sidehead"><b>Hidden items</b><span id="sidesum" class="fine"></span></div>
-        <div id="sidecheck"></div>
-        <div id="sidegroups"></div>
+        <div id="sidehead" class="sidehead" title="Drag to move this panel anywhere">
+          <b>Hidden items</b><span id="sidesum" class="fine"></span>
+          <span class="sidebtns">
+            <button id="sidedock" class="iconbtn" title="Put it back on the right" aria-label="Put the panel back on the right" hidden>⇥</button>
+            <button id="sidemin" class="iconbtn" title="Fold the panel" aria-label="Fold the panel">–</button></span>
+        </div>
+        <div id="sidebody">
+          <div class="sidetools">
+            <input id="sidefind" type="search" class="mini find" placeholder="Search…" autocomplete="off" aria-label="Search hidden items">
+            <select id="sidesort" class="mini" aria-label="Sort">
+              <option value="kind">By kind</option><option value="order">In text order</option><option value="count">Most used</option><option value="az">A–Z</option></select>
+          </div>
+          <div id="sidecheck"></div>
+          <div id="sidegroups"></div>
+        </div>
       </aside>
     </div>
   </section>
@@ -185,8 +198,12 @@
 <div id="hidemenu" class="menu" hidden role="dialog" aria-label="Hide selected text">
   <div class="menuhead"><div class="menutitle" id="menutitle"></div>
     <button id="menuclose" class="iconbtn" aria-label="Close" title="Close (Esc)">×</button></div>
-  <div id="sameblock"><div class="fine">Same as a label already in your text:</div>
-    <div id="menusame" class="menuchoices same"></div></div>
+  <div id="sameblock">
+    <div class="samehead"><span class="fine">Same as something already hidden:</span>
+      <select id="samesort" class="mini" aria-label="Sort the list">
+        <option value="kind">By kind</option><option value="order">In text order</option><option value="az">A–Z</option></select></div>
+    <input id="samefind" type="search" class="mini find" placeholder="Search a name or label…" autocomplete="off" aria-label="Search hidden values">
+    <div id="menusame" class="samelist"></div></div>
   <div class="fine">A new label:</div>
   <div id="menutypes" class="menuchoices"></div>
   <div id="wordsblock"><div class="fine">One of your words:</div>

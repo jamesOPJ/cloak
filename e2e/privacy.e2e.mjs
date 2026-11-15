@@ -300,6 +300,34 @@ try {
     const phInPreview = await page.evaluate(() => new Set([...document.querySelectorAll("#rows .pv .ph")].map((b) => b.textContent)).size);
     (s1.shown && s1.groups.some((g) => /^People \(\d+\)$/.test(g)) && s1.rows.some((r) => r === "[PERSON_1]=Yi-Wen Chen") && s1.rows.length === phInPreview && s1.check.includes("lumbar disc herniation"))
       ? pass(`side panel lists all ${s1.rows.length} hidden values by kind (${s1.groups.join(", ")}) and ${s1.check.length} to check`) : fail(`side panel: ${JSON.stringify(s1).slice(0, 400)} / preview ${phInPreview}`);
+    // (before any smooth scrolling: a background tab resumes it on the first real mouse event)
+    // drag the panel by its title bar: it floats where it is dropped and the table takes the full width
+    await page.bringToFront(); // real mouse input is hit-tested against what is painted; a background tab is not repainted
+    await page.evaluate(() => document.getElementById("sidehead").scrollIntoView({ block: "center" }));
+    // the pinned panel is re-placed on the next frame after a scroll: measure only after that
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const h = await page.evaluate(() => { const r = document.querySelector("#sidehead > b").getBoundingClientRect(); const x = r.left + 10, y = r.top + r.height / 2;
+      return { x, y, at: document.elementFromPoint(x, y)?.outerHTML.slice(0, 50) }; });
+    await page.mouse.move(h.x, h.y);
+    await page.mouse.down();
+    const dx = narrow ? 40 : -300; // a narrow window has no room to the left
+    await page.mouse.move(h.x + dx, h.y + 120, { steps: 6 });
+    await page.mouse.up();
+    const fl = await page.evaluate(() => { const s = document.getElementById("side"), r = s.getBoundingClientRect();
+      return { floating: s.classList.contains("floating"), free: s.closest(".cmpgrid").classList.contains("free"), x: Math.round(r.left), y: Math.round(r.top), pos: getComputedStyle(s).position }; });
+    (fl.floating && fl.free && fl.pos === "fixed" && Math.abs(fl.x - (narrow ? Math.min(h.x - 10 + dx - 12, 420 - 80) : h.x - 10 + dx - 12)) < 40)
+      ? pass(`dragging the title bar turns the panel into a floating window where you drop it (${fl.x}, ${fl.y})`) : fail(`drag: ${JSON.stringify({ fl, h })}`);
+    await page.evaluate(() => document.getElementById("sidemin").click());
+    const folded = await page.evaluate(() => !document.getElementById("sidebody").checkVisibility());
+    await page.evaluate(() => document.getElementById("sidemin").click());
+    const other = await browser.newPage();
+    if (useFake) await other.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES, "available");
+    await other.goto(`chrome-extension://${id}/panel.html`);
+    const remembered = await other.evaluate(() => document.getElementById("side").classList.contains("floating"));
+    await other.close();
+    await page.evaluate(() => document.getElementById("sidedock").click());
+    const docked = await page.evaluate(() => { const s = document.getElementById("side"); return !s.classList.contains("floating") && (innerWidth <= 1100 ? getComputedStyle(s).position === "static" : s.classList.contains("pinned")); });
+    (folded && remembered && docked) ? pass("the panel folds, its place is remembered in a new tab, and ⇥ puts it back on the right") : fail(`fold/remember/dock: ${JSON.stringify({ folded, remembered, docked })}`);
     // click a hidden value: the table jumps to it and outlines it
     await page.evaluate(() => [...document.querySelectorAll("#sidegroups .srow")].find((r) => /Chih-Hao Lin/.test(r.textContent)).click());
     const j = await page.evaluate(() => ({ flash: [...document.querySelectorAll("#rows .crow.flash")].map((r) => r.textContent.slice(0, 40)), hl: [...document.querySelectorAll("#rows .ph.hl")].map((b) => b.textContent) }));
@@ -326,6 +354,20 @@ try {
     const q = await PV();
     !q.includes("Human Resources Division") ? pass("selecting text then 'Hide' hides it right away") : fail("quick hide did not hide");
     await checkContrast("with the side panel");
+    // search and sort inside the panel
+    await page.evaluate(() => { const f = document.getElementById("sidefind"); f.value = "chen"; f.dispatchEvent(new Event("input")); });
+    const fs = await page.$$eval("#sidegroups .srow", (r) => r.map((x) => x.textContent.toLowerCase()));
+    await page.evaluate(() => { const f = document.getElementById("sidefind"); f.value = ""; f.dispatchEvent(new Event("input"));
+      const s = document.getElementById("sidesort"); s.value = "count"; s.dispatchEvent(new Event("change")); });
+    const counts = await page.$$eval("#sidegroups .srow .smeta", (m) => m.map((x) => Number(x.textContent.match(/×(\d+)/)[1])));
+    (fs.length >= 1 && fs.every((t) => t.includes("chen")) && counts.length > 5 && counts.every((c, k) => k === 0 || counts[k - 1] >= c))
+      ? pass(`panel search ("chen" -> ${fs.length}) and "Most used" sort (${counts.slice(0, 4).join(", ")}…)`) : fail(`panel search/sort: ${JSON.stringify({ fs, counts })}`);
+    await page.evaluate(() => { const s = document.getElementById("sidesort"); s.value = "kind"; s.dispatchEvent(new Event("change")); });
+    // after jumping to the LAST hidden value, the panel's title bar must still be on screen (it used to slide away)
+    await page.evaluate(() => document.querySelector("#rows .crow:last-child").scrollIntoView({ block: "end" }));
+    await new Promise((r) => setTimeout(r, 300));
+    const head = await page.evaluate(() => { const r = document.getElementById("sidehead").getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight }; });
+    (narrow || (head.top >= 0 && head.bottom <= head.vh)) ? pass(`at the end of a long text the panel's title bar is still on screen (top ${head.top}px)`) : fail(`panel title bar off screen at the end: ${JSON.stringify(head)}`);
     if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-side.png"), clip: { x: 0, y: 0, width: narrow ? 420 : 1280, height: 900 } });
   }
 
@@ -474,6 +516,17 @@ try {
   await checkContrast("hide menu open");
   const sameList = await page.$$eval("#menusame button", (b) => b.map((x) => x.firstChild.textContent));
   sameList.length >= 6 ? pass(`menu offers the ${sameList.length} labels already in the text (${sameList.slice(0, 4).join(" ")} …)`) : fail(`few labels offered: ${sameList}`);
+  // the list is grouped by kind, searchable and sortable (a long letter gave one jumbled list)
+  const grouped = await page.evaluate(() => [...document.querySelectorAll("#menusame .sgroup")].map((e) => e.textContent));
+  await page.evaluate(() => { const f = document.getElementById("samefind"); f.value = "185"; f.dispatchEvent(new Event("input")); });
+  const found = await page.$$eval("#menusame button", (b) => b.map((x) => x.dataset.value));
+  await page.evaluate(() => { const s = document.getElementById("samesort"); s.value = "az"; s.dispatchEvent(new Event("change"));
+    const f = document.getElementById("samefind"); f.value = ""; f.dispatchEvent(new Event("input")); });
+  const az = await page.evaluate(() => ({ heads: document.querySelectorAll("#menusame .sgroup").length, vals: [...document.querySelectorAll("#menusame button")].map((b) => b.dataset.value) }));
+  const sorted = [...az.vals].sort((a, b) => a.localeCompare(b));
+  (grouped.length >= 2 && grouped.includes("Money") && found.length === 1 && found[0] === "$185,000" && az.heads === 0 && JSON.stringify(az.vals) === JSON.stringify(sorted))
+    ? pass(`"same as" list: grouped by kind (${grouped.join(", ")}), search finds $185,000, A–Z sorts`) : fail(`same-as list: ${JSON.stringify({ grouped, found, az })}`);
+  await page.evaluate(() => { const s = document.getElementById("samesort"); s.value = "kind"; s.dispatchEvent(new Event("change")); });
   await page.evaluate(() => [...document.querySelectorAll("#menusame button")].find((b) => b.dataset.value === "$185,000").click());
   await settle();
   const pv5 = await PV();

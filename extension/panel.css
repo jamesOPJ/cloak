@@ -164,7 +164,7 @@ footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 10px 0 4p
 .label.spread { justify-content: space-between; }
 .label.spread > span { display: flex; align-items: center; gap: 8px; }
 .foreign { background: transparent; border-bottom: 2px dotted var(--red); cursor: pointer; }
-.menu { position: absolute; z-index: 10; width: 300px; background: var(--card); border: 1px solid var(--line);
+.menu { position: absolute; z-index: 40; /* above the floating Hidden items panel (30) */ width: 300px; background: var(--card); border: 1px solid var(--line);
   border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 10px; display: grid; gap: 8px; }
 .menutitle { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menutitle b { color: var(--ink); }
@@ -180,7 +180,7 @@ footer { border-top: 1px solid var(--line); margin-top: 24px; padding: 10px 0 4p
 .iconbtn { flex: none; width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg);
   font-size: 18px; line-height: 1; cursor: pointer; color: var(--ink); }
 .iconbtn:hover { border-color: var(--muted); }
-.hidechip { position: absolute; z-index: 9; background: var(--navy); color: var(--navy-ink); border: 0; border-radius: 6px;
+.hidechip { position: absolute; z-index: 41; background: var(--navy); color: var(--navy-ink); border: 0; border-radius: 6px;
   padding: 3px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
 
 /* ---------- full-page, side-by-side layout ---------- */
@@ -233,9 +233,32 @@ body { max-width: 1640px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 /* ---------- hidden items side panel ---------- */
 .cmpgrid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
 .cmpgrid:has(> .side[hidden]) { grid-template-columns: minmax(0, 1fr); }
-.side { position: sticky; top: 58px; max-height: calc(100vh - 72px); overflow-y: auto; background: var(--card); border: 1px solid var(--line);
-  border-radius: var(--radius); padding: 10px 12px 12px; font-size: 13.5px; }
-.sidehead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+/* the slot keeps the column; the panel itself is pinned over it by placeSide(): it stays on screen while you
+   scroll the table and shrinks (instead of sliding away) when the end of the table comes up */
+#sideslot { align-self: stretch; }
+.cmpgrid.free > #sideslot, .cmpgrid:has(> .side[hidden]) > #sideslot { display: none; }
+.side.pinned { position: fixed; z-index: 5; }
+.side.away { visibility: hidden; }
+/* the title bar (drag handle) never scrolls away: only the body scrolls */
+.side { display: flex; flex-direction: column; overflow: hidden;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px 12px; font-size: 13.5px; }
+.side[hidden] { display: none !important; }
+#sidebody { overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.sidehead { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+  cursor: grab; user-select: none; touch-action: none; }
+.sidehead:active { cursor: grabbing; }
+.sidehead > b { flex: none; }
+.sidehead > .fine { flex: 1; text-align: right; }
+.sidebtns { display: flex; gap: 2px; flex: none; }
+.sidebtns .iconbtn { width: 26px; height: 24px; line-height: 1; }
+.sidetools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 8px; }
+.sidetools input.mini.find { margin: 0; }
+/* undocked: a floating window you can drag anywhere and resize from the corner */
+.side.floating { position: fixed; z-index: 30; max-height: none; resize: both; overflow: hidden; min-width: 250px; min-height: 120px;
+  box-shadow: 0 14px 44px rgba(0, 0, 0, .28); }
+.side.min #sidebody { display: none; }
+.side.min { resize: none; height: auto !important; min-height: 0; }
+.cmpgrid.free { grid-template-columns: minmax(0, 1fr); }
 .sidehead .fine { margin: 0; }
 .sidehead .done { color: var(--green); font-weight: 600; }
 .sidesec { margin-top: 8px; }
@@ -267,7 +290,8 @@ body { max-width: 1640px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 .hidechip.quick { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
 @media (max-width: 1100px) {
   .cmpgrid { grid-template-columns: minmax(0, 1fr); }
-  .side { position: static; max-height: none; }
+  #sideslot { display: none; }
+  .side:not(.floating) { position: static; max-height: none; }
 }
 .textbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--card);
   border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; }
@@ -358,7 +382,18 @@ body { max-width: 1640px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 }
 .dtable { position: relative; } /* row.offsetTop is measured from the table, for change navigation */
 .menu { width: 340px; }
-.menuchoices.same { max-height: 132px; overflow-y: auto; }
+/* "same as" list in the hide menu: grouped by kind, searchable, sortable */
+.samehead { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+select.mini, input.mini { font-size: 12.5px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); min-height: 0; }
+input.mini.find { width: 100%; margin: 4px 0; }
+.samelist { max-height: 210px; overflow-y: auto; display: grid; gap: 2px; }
+.samelist .sgroup { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 4px 0 1px; }
+.samelist button.sameitem { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; text-align: left; width: 100%;
+  border: 0; background: transparent; border-radius: 6px; padding: 3px 4px; cursor: pointer; color: var(--ink); font-size: 13px; }
+.samelist button.sameitem:hover, .samelist button.sameitem:focus-visible { background: var(--bg); }
+.samelist button.sameitem .ph { pointer-events: none; font-size: 11px; }
+.samelist button.sameitem span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.samelist .none { font-size: 12px; color: var(--muted); padding: 4px; }
 .menuchoices button.ph { cursor: pointer; }
 .menuchoices button.ph small { font-weight: 400; opacity: .85; margin-left: 4px; font-family: -apple-system, system-ui, sans-serif; }
 .menuchoices button.type { font: 600 11.5px/1.7 var(--mono); }

@@ -154,7 +154,8 @@ function toCheck() {
   for (const t of visibleTopics()) out.push({ text: t.text, kind: "topic", type: t.type, why: `sensitive: ${describeTypes([t.type]).replace(/^1 /, "")}` });
   for (const t of visibleSuggestions()) if (!out.some((o) => o.text === t)) out.push({ text: t, kind: "sug", why: "looks like a name" });
   for (const t of visibleForeign()) out.push({ text: t, kind: "for", why: "not English, so not checked" });
-  return out;
+  const q = $("sidefind").value.trim().toLowerCase();
+  return q ? out.filter((x) => x.text.toLowerCase().includes(q)) : out;
 }
 function hideChecked(items) {
   for (const it of items) {
@@ -194,6 +195,7 @@ function goTo(key, isPh) {
 function renderSide() {
   const side = $("side");
   side.hidden = !S.text.trim();
+  requestAnimationFrame(placeSide); // the table may have changed height
   if (side.hidden) return;
   const n = S.names.state;
   const busy = n === "running" || n === "waiting";
@@ -225,11 +227,21 @@ function renderSide() {
   const groups = $("sidegroups");
   const folded = new Set([...groups.querySelectorAll("details:not([open])")].map((d) => d.dataset.type)); // remember what the user folded
   groups.replaceChildren();
-  for (const [type, label] of GROUPS) {
-    const list = [...byPh.values()].filter((g) => (isTypePh(g.ph) ? g.ph.match(/^\[([A-Z]+)_/)[1] : "CUSTOM") === type).sort((x, y) => x.at - y.at);
+  const q = $("sidefind").value.trim().toLowerCase(), mode = $("sidesort").value;
+  const all = [...byPh.values()].filter((g) => !q || g.ph.toLowerCase().includes(q) || [...g.values].some((v) => v.toLowerCase().includes(q)));
+  const kindOf = (g) => (isTypePh(g.ph) ? g.ph.match(/^\[([A-Z]+)_/)[1] : "CUSTOM");
+  const realOf = (g) => S.map.get(g.ph) || [...g.values][0];
+  // "By kind": one folding section per kind; the other orders: one flat list
+  const sections = mode === "kind"
+    ? GROUPS.map(([type, label]) => [type, label, all.filter((g) => kindOf(g) === type).sort((x, y) => x.at - y.at)])
+    : [["ALL", `All (${all.length})`, [...all].sort(mode === "count" ? (x, y) => y.count - x.count || x.at - y.at
+      : mode === "az" ? (x, y) => realOf(x).localeCompare(realOf(y)) : (x, y) => x.at - y.at)]];
+  if (q && !all.length) groups.append(el("p", { class: "fine" }, "Nothing hidden matches."));
+  for (const [type, label0, list] of sections) {
     if (!list.length) continue;
+    const label = mode === "kind" ? `${label0} (${list.length})` : label0;
     const d = el("details", { class: "sidesec", dataset: { type }, ...(folded.has(type) ? {} : { open: "" }) },
-      el("summary", {}, el("span", {}, `${label} (${list.length})`)));
+      el("summary", {}, el("span", {}, label)));
     for (const g of list) {
       const real = S.map.get(g.ph) || [...g.values][0];
       const others = [...g.values].filter((v) => v !== real);
@@ -243,6 +255,77 @@ function renderSide() {
     }
     groups.append(d);
   }
+}
+
+// ---------- side panel: docked on the right, or a floating window you drag anywhere (remembered) ----------
+const prefs = (() => { try { return JSON.parse(localStorage.getItem("cloak.ui") || "{}"); } catch { return {}; } })();
+const savePrefs = () => { try { localStorage.setItem("cloak.ui", JSON.stringify(prefs)); } catch { /* private window */ } };
+function placeSide() {
+  const side = $("side"), p = prefs.side || {};
+  side.classList.toggle("floating", !!p.floating);
+  side.classList.toggle("min", !!p.min);
+  side.closest(".cmpgrid").classList.toggle("free", !!p.floating);
+  $("sidedock").hidden = !p.floating;
+  $("sidemin").textContent = p.min ? "+" : "–";
+  $("sidemin").title = p.min ? "Open the panel" : "Fold the panel";
+  side.classList.remove("pinned", "away");
+  if (p.floating) {
+    const w = Math.min(p.w || 320, innerWidth - 16), h = Math.min(p.h || 520, innerHeight - 16);
+    side.style.cssText = "";
+    side.style.width = `${w}px`;
+    if (!p.min) side.style.height = `${h}px`;
+    side.style.left = `${Math.max(0, Math.min(p.x ?? innerWidth - w - 24, innerWidth - 80))}px`;
+    side.style.top = `${Math.max(0, Math.min(p.y ?? 70, innerHeight - 40))}px`;
+  } else if (side.hidden || matchMedia("(max-width: 1100px)").matches) {
+    side.style.cssText = ""; // narrow window: the panel sits under the table
+  } else {
+    const r = $("sideslot").getBoundingClientRect();
+    const top = Math.max(58, r.top), bottom = Math.min(innerHeight - 12, r.bottom);
+    side.classList.add("pinned");
+    side.classList.toggle("away", bottom - top < 140); // the table is out of view
+    side.style.left = `${r.left}px`;
+    side.style.width = `${r.width}px`;
+    side.style.top = `${top}px`;
+    side.style.height = p.min ? "" : `${Math.max(140, bottom - top)}px`;
+  }
+}
+let placing = false;
+addEventListener("scroll", () => { if (!placing) { placing = true; requestAnimationFrame(() => { placing = false; placeSide(); }); } }, { passive: true });
+{
+  let drag = null;
+  $("sidehead").addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("button, input, select")) return;
+    const r = $("side").getBoundingClientRect();
+    prefs.side = { ...(prefs.side || {}), floating: true, x: r.left, y: r.top, w: (prefs.side?.floating && prefs.side.w) || r.width,
+      h: (prefs.side?.floating && prefs.side.h) || Math.min(r.height, innerHeight - 100) };
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    $("sidehead").setPointerCapture(e.pointerId);
+    placeSide();
+    e.preventDefault();
+  });
+  $("sidehead").addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    prefs.side.x = e.clientX - drag.dx;
+    prefs.side.y = e.clientY - drag.dy;
+    placeSide();
+  });
+  const stop = () => { if (drag) { drag = null; savePrefs(); } };
+  $("sidehead").addEventListener("pointerup", stop);
+  $("sidehead").addEventListener("pointercancel", stop);
+  // resizing from the corner (CSS resize) is remembered too
+  new ResizeObserver(() => {
+    const side = $("side");
+    if (!prefs.side?.floating || prefs.side.min || drag || side.hidden) return;
+    const w = Math.round(side.offsetWidth), h = Math.round(side.offsetHeight);
+    if (w && h && (w !== prefs.side.w || h !== prefs.side.h)) { prefs.side.w = w; prefs.side.h = h; savePrefs(); }
+  }).observe($("side"));
+  $("sidemin").addEventListener("click", () => { prefs.side = { ...(prefs.side || {}), min: !prefs.side?.min }; savePrefs(); placeSide(); });
+  $("sidedock").addEventListener("click", () => { prefs.side = { ...(prefs.side || {}), floating: false }; savePrefs(); placeSide(); });
+  addEventListener("resize", placeSide);
+  $("sidefind").addEventListener("input", () => renderSide());
+  $("sidesort").value = prefs.sideSort || "kind";
+  $("sidesort").addEventListener("change", () => { prefs.sideSort = $("sidesort").value; savePrefs(); renderSide(); });
+  placeSide();
 }
 
 // ---------- rendering ----------
@@ -1178,6 +1261,29 @@ function placeNear(box, rect) {
   box.style.top = `${top + scrollY}px`;
 }
 
+let sameItems = [], sameGuess = "";
+function renderSame() {
+  const q = $("samefind").value.trim().toLowerCase(), mode = $("samesort").value;
+  const list = sameItems.filter((x) => !q || x.value.toLowerCase().includes(q) || x.ph.toLowerCase().includes(q));
+  const item = (x) => el("button", { class: "sameitem", dataset: { value: x.value },
+    title: `Treat “${menuWord}” as the same as “${x.value}” (${x.ph}). This text only.`, onclick: () => hideAs({ same: x.value }) },
+    el("span", { class: "ph" }, x.ph), el("span", {}, x.value));
+  const out = [];
+  if (!list.length) out.push(el("div", { class: "none" }, "Nothing matches."));
+  else if (mode === "kind") {
+    // the kind Cloak guessed for the selected text comes first ("Kev" -> People)
+    const order = [sameGuess, ...GROUPS.map(([t]) => t).filter((t) => t !== sameGuess)];
+    for (const t of order) {
+      const g = list.filter((x) => x.type === t);
+      if (!g.length) continue;
+      out.push(el("div", { class: "sgroup" }, (GROUPS.find(([k]) => k === t) || [t, t])[1]), ...g.map(item));
+    }
+  } else out.push(...[...list].sort((a, b) => (mode === "az" ? a.value.localeCompare(b.value) : a.order - b.order)).map(item));
+  $("menusame").replaceChildren(...out);
+}
+$("samefind").addEventListener("input", renderSame);
+$("samesort").addEventListener("change", () => { prefs.sameSort = $("samesort").value; savePrefs(); renderSame(); });
+
 function openMenu(word, rect, range, guessType) {
   menuWord = word.trim();
   if (!menuWord) return;
@@ -1185,13 +1291,14 @@ function openMenu(word, rect, range, guessType) {
   markPending(range);
   const menu = $("hidemenu");
   $("menutitle").replaceChildren("Hide ", el("b", {}, `“${menuWord.length > 32 ? menuWord.slice(0, 31) + "…" : menuWord}”`));
-  // labels already used in the text, in reading order, with the real value (shown only here, on this computer)
-  const same = [...S.map.entries()].filter(([ph]) => isTypePh(ph));
-  $("sameblock").hidden = !same.length;
-  $("menusame").replaceChildren(...same.map(([ph, value]) => el("button", { class: "ph", dataset: { value },
-    title: `Treat “${menuWord}” as the same as “${value}” (${ph}). This text only.`,
-    onclick: () => hideAs({ same: value }) }, ph, el("small", {}, value.length > 18 ? value.slice(0, 17) + "…" : value))));
+  // values already hidden, with the real value (shown only here, on this computer): grouped, searchable, sortable
   const guess = guessType || userType(menuWord);
+  sameItems = [...S.map.entries()].filter(([ph]) => isTypePh(ph)).map(([ph, value], order) => ({ ph, value, order, type: ph.match(/^\[([A-Z]+)_/)[1] }));
+  sameGuess = guess;
+  $("sameblock").hidden = !sameItems.length;
+  $("samefind").value = "";
+  $("samesort").value = prefs.sameSort || "kind";
+  renderSame();
   const types = NEW_TYPES.includes(guess) ? NEW_TYPES : [guess, ...NEW_TYPES];
   $("menutypes").replaceChildren(...types.map((t) => el("button", { class: `type${t === guess ? " guess" : ""}`, dataset: { type: t },
     title: t === guess ? "Best guess for this text. A new numbered label, this text only." : "A new numbered label, this text only.",
