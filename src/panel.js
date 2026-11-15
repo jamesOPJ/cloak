@@ -271,12 +271,15 @@ function placeSide() {
   $("sidemin").title = p.min ? "Open the panel" : "Fold the panel";
   side.classList.remove("pinned", "away");
   if (p.floating) {
-    const w = Math.min(p.w || 320, innerWidth - 16), h = Math.min(p.h || 520, innerHeight - 16);
+    const w = Math.min(p.w || 320, innerWidth - 16);
+    const top = Math.max(0, Math.min(p.y ?? 70, innerHeight - 40));
+    // never taller than what is left below its top edge, or its lower part could not be reached
+    const h = Math.max(120, Math.min(p.h || 520, innerHeight - top - 8));
     side.style.cssText = "";
     side.style.width = `${w}px`;
     if (!p.min) side.style.height = `${h}px`;
     side.style.left = `${Math.max(0, Math.min(p.x ?? innerWidth - w - 24, innerWidth - 80))}px`;
-    side.style.top = `${Math.max(0, Math.min(p.y ?? 70, innerHeight - 40))}px`;
+    side.style.top = `${top}px`;
   } else if (side.hidden || matchMedia("(max-width: 1100px)").matches) {
     side.style.cssText = ""; // narrow window: the panel sits under the table
   } else {
@@ -293,46 +296,42 @@ function placeSide() {
 let placing = false;
 addEventListener("scroll", () => { if (!placing) { placing = true; requestAnimationFrame(() => { placing = false; placeSide(); }); } }, { passive: true });
 {
-  // Drag from ANYWHERE on the panel (title bar, blank space, even a row): it becomes a drag once the pointer has
-  // moved a few pixels; a press without moving stays a normal click (a row still jumps to its place).
-  // Not a drag: text boxes, menus, buttons, the scrollbar, and the resize corner.
-  // (v0.19 only dragged by the title bar, and pressing on text selected it: reported on a real Mac.)
-  let drag = null, pend = null, swallowClick = false;
-  const side0 = $("side");
-  side0.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || e.target.closest("input, select, textarea, button, a")) return;
-    const t = e.target, r = side0.getBoundingClientRect();
-    if (t.clientWidth && (e.offsetX > t.clientWidth || e.offsetY > t.clientHeight)) return; // on a scrollbar
-    if (side0.classList.contains("floating") && !prefs.side?.min && e.clientX > r.right - 20 && e.clientY > r.bottom - 20) return; // resize corner
-    pend = { x: e.clientX, y: e.clientY, id: e.pointerId, r };
-    e.preventDefault(); // pressing on text must not start selecting it
-  });
-  side0.addEventListener("pointermove", (e) => {
-    if (pend && !drag && e.pointerId === pend.id && Math.hypot(e.clientX - pend.x, e.clientY - pend.y) > 4) {
-      const r = pend.r;
-      prefs.side = { ...(prefs.side || {}), floating: true, x: r.left, y: r.top, w: (prefs.side?.floating && prefs.side.w) || r.width,
-        h: (prefs.side?.floating && prefs.side.h) || Math.min(r.height, innerHeight - 100) };
-      drag = { dx: pend.x - r.left, dy: pend.y - r.top };
-      side0.setPointerCapture(e.pointerId);
-      side0.classList.add("dragging");
-    }
-    if (!drag) return;
-    prefs.side.x = e.clientX - drag.dx;
-    prefs.side.y = e.clientY - drag.dy;
+  // Only the "⠿ Move" button drags the panel (asked for after dragging from anywhere still selected text on a
+  // real Mac). The button takes the pointer at once, so the drag cannot turn into a text selection.
+  let drag = null;
+  const side0 = $("side"), grip = $("sidegrip");
+  const moveTo = (x, y) => { prefs.side.x = x; prefs.side.y = y; placeSide(); };
+  const undock = () => {
+    const r = side0.getBoundingClientRect();
+    prefs.side = { ...(prefs.side || {}), floating: true, x: r.left, y: r.top, w: (prefs.side?.floating && prefs.side.w) || r.width,
+      h: (prefs.side?.floating && prefs.side.h) || Math.min(r.height, innerHeight - 100) };
+    return r;
+  };
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const r = undock();
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    grip.setPointerCapture(e.pointerId);
+    document.getSelection()?.removeAllRanges();
+    side0.classList.add("dragging");
     placeSide();
   });
-  const stop = () => {
-    pend = null;
-    if (!drag) return;
-    drag = null;
-    swallowClick = true; // the click that ends a drag must not also jump to a row
-    setTimeout(() => { swallowClick = false; }, 0);
-    side0.classList.remove("dragging");
+  grip.addEventListener("pointermove", (e) => { if (drag) moveTo(e.clientX - drag.dx, e.clientY - drag.dy); });
+  const stop = () => { if (!drag) return; drag = null; side0.classList.remove("dragging"); savePrefs(); };
+  grip.addEventListener("pointerup", stop);
+  grip.addEventListener("pointercancel", stop);
+  grip.addEventListener("lostpointercapture", stop);
+  // keyboard: arrow keys move it 20 px (Shift: 80 px)
+  grip.addEventListener("keydown", (e) => {
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    if (!prefs.side?.floating) undock();
+    const step = e.shiftKey ? 80 : 20;
+    moveTo(prefs.side.x + d[0] * step, prefs.side.y + d[1] * step);
     savePrefs();
-  };
-  side0.addEventListener("pointerup", stop);
-  side0.addEventListener("pointercancel", stop);
-  side0.addEventListener("click", (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); swallowClick = false; } }, true);
+  });
   // resizing from the corner (CSS resize) is remembered too
   new ResizeObserver(() => {
     const side = $("side");

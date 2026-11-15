@@ -245,14 +245,15 @@ body { max-width: 1640px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 .side[hidden] { display: none !important; }
 #sidebody { overflow-y: auto; min-height: 0; flex: 1 1 auto; }
 .sidehead { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-/* the whole panel is a drag handle; nothing in it gets selected by pressing on it */
-.side { cursor: grab; user-select: none; -webkit-user-select: none; }
-.side input, .side select { user-select: text; -webkit-user-select: text; cursor: auto; }
-.side button, .side summary, .side .srow, .side .ckrow { cursor: pointer; }
-.side.dragging, .side.dragging * { cursor: grabbing !important; }
-.sidehead > b::before { content: "⠿"; margin-right: 6px; color: var(--muted); font-weight: 400; }
-.sidehead > b { flex: none; }
-.sidehead > .fine { flex: 1; text-align: right; }
+/* only the Move button drags the panel; everything else behaves normally (text can be selected and copied) */
+.side summary, .side .srow, .side .ckrow { cursor: pointer; }
+.grip { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; font-size: 12px; padding: 2px 8px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); white-space: nowrap; }
+.grip:hover { border-color: var(--muted); }
+.side.dragging, .side.dragging * { cursor: grabbing !important; user-select: none !important; }
+.sidehead { flex-wrap: wrap; }
+.sidehead > b { flex: 1; }
+.sidehead > .fine { order: 3; flex-basis: 100%; text-align: left; }
 .sidebtns { display: flex; gap: 2px; flex: none; }
 .sidebtns .iconbtn { width: 26px; height: 24px; line-height: 1; }
 .sidetools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 8px; }
