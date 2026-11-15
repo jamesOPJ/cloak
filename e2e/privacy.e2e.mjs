@@ -345,7 +345,7 @@ try {
     const remembered = await other.evaluate(() => document.getElementById("side").classList.contains("floating"));
     await other.close();
     await page.evaluate(() => document.getElementById("sidedock").click());
-    const docked = await page.evaluate(() => { const s = document.getElementById("side"); return !s.classList.contains("floating") && (innerWidth <= 1100 ? getComputedStyle(s).position === "static" : s.classList.contains("pinned")); });
+    const docked = await page.evaluate(() => { const s = document.getElementById("side"); return !s.classList.contains("floating") && (innerWidth <= 900 ? getComputedStyle(s).position === "static" : s.classList.contains("pinned")); });
     (folded && remembered && docked) ? pass("the panel folds, its place is remembered in a new tab, and ⇥ puts it back on the right") : fail(`fold/remember/dock: ${JSON.stringify({ folded, remembered, docked })}`);
     // click a hidden value: the table jumps to it and outlines it
     await page.evaluate(() => [...document.querySelectorAll("#sidegroups .srow")].find((r) => /Chih-Hao Lin/.test(r.textContent)).click());
@@ -496,13 +496,16 @@ try {
     await page.evaluate(() => document.getElementById("hidechip").click());
     await wait(() => document.getElementById("hidemenu").checkVisibility(), null, 5000).catch(() => {});
     const m = await page.evaluate(() => {
-      const b = document.getElementById("hidemenu").getBoundingClientRect();
+      const menu = document.getElementById("hidemenu"), b = menu.getBoundingClientRect();
       const hl = globalThis.CSS?.highlights?.get("cloak-pending");
-      return { scrollY, top: b.top, bottom: b.bottom, h: innerHeight, marked: hl ? [...hl][0]?.toString() : null,
+      return { scrollY, top: b.top, bottom: b.bottom, h: innerHeight, marked: hl ? [...hl][0]?.toString() : null, inPanel: !!menu.closest("#side"),
         focus: document.activeElement?.id || document.activeElement?.tagName };
     });
-    (m.scrollY === y0 && m.top >= 0 && m.bottom <= m.h && m.marked === "March 3" && m.focus !== "menunew")
-      ? pass("menu near the bottom: page doesn't jump, menu stays on screen, the word stays highlighted")
+    // beside the table the choices open at the top of the side panel (no pop-up); in a narrow window they are a pop-up next to the text
+    const placed = narrow ? m.top >= 0 && m.bottom <= m.h && !m.inPanel : m.inPanel && m.top >= 0 && m.top < m.h - 150;
+    (m.scrollY === y0 && placed && m.marked === "March 3" && m.focus !== "menunew")
+      ? pass(narrow ? "narrow window: the choices pop up next to the text, the page doesn't jump, the word stays highlighted"
+        : "the hide choices open at the top of the side panel (not a pop-up), the page doesn't jump, the word stays highlighted")
       : fail(`menu placement: ${JSON.stringify({ ...m, y0 })}`);
     await page.evaluate(() => document.getElementById("menuclose").click());
     const after = await page.evaluate(() => !!globalThis.CSS?.highlights?.get("cloak-pending"));

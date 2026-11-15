@@ -280,7 +280,7 @@ function placeSide() {
     if (!p.min) side.style.height = `${h}px`;
     side.style.left = `${Math.max(0, Math.min(p.x ?? innerWidth - w - 24, innerWidth - 80))}px`;
     side.style.top = `${top}px`;
-  } else if (side.hidden || matchMedia("(max-width: 1100px)").matches) {
+  } else if (side.hidden || matchMedia("(max-width: 900px)").matches) {
     side.style.cssText = ""; // narrow window: the panel sits under the table
   } else {
     const r = $("sideslot").getBoundingClientRect();
@@ -1328,8 +1328,23 @@ function openMenu(word, rect, range, guessType) {
   $("menuwords").replaceChildren(...labels.map((l) => el("button", { title: `Show it to the cloud as “${l}”`, onclick: () => hideAs({ label: l }) }, l)));
   $("menunew").value = "";
   $("menuerr").hidden = true;
-  menu.hidden = false;
-  placeNear(menu, rect);
+  // Beside the table the choices open at the top of the Hidden items panel (asked for: a side panel instead of a
+  // pop-up); in a very narrow window, where the panel sits under the table, they stay a pop-up next to the text.
+  const inPanel = !$("side").hidden && !matchMedia("(max-width: 900px)").matches;
+  if (inPanel) {
+    if (prefs.side?.min) { prefs.side.min = false; savePrefs(); placeSide(); }
+    if (menu.parentElement !== $("sidebody")) $("sidebody").prepend(menu);
+    menu.classList.add("inpanel");
+    menu.style.left = menu.style.top = "";
+    menu.hidden = false;
+    $("sidebody").scrollTop = 0;
+    menu.classList.remove("arrive"); void menu.offsetWidth; menu.classList.add("arrive");
+  } else {
+    if (menu.parentElement !== document.body) document.body.append(menu);
+    menu.classList.remove("inpanel", "arrive");
+    menu.hidden = false;
+    placeNear(menu, rect);
+  }
   // No automatic focus: focusing the text box cleared the highlight and scrolled the page (reported on a Mac).
 }
 function closeMenu() {
