@@ -356,8 +356,12 @@ try {
     const ckState = () => page.evaluate(() => ({ head: document.querySelector("#sidecheck summary")?.textContent || "",
       rows: [...document.querySelectorAll("#sidecheck .ckrow")].map((r) => `${r.querySelector(".ckt").textContent}|${r.classList.contains("hidden") ? "hidden" : r.classList.contains("kept") ? "kept" : "open"}`),
       groups: [...document.querySelectorAll("#sidegroups details > summary")].map((e) => e.textContent), sum: document.getElementById("sidesum").textContent }));
+    const order0 = (await ckState()).rows.map((r) => r.split("|")[0]);
     await page.evaluate((js) => eval(js).querySelector("button").click(), ckRow("lumbar disc herniation"));
     const s2 = await ckState();
+    const order1 = s2.rows.map((r) => r.split("|")[0]);
+    JSON.stringify(order0) === JSON.stringify(order1) ? pass(`a decided item stays in its place in To check (${order1.length} items, same order)`)
+      : fail(`To check order changed: ${JSON.stringify({ order0, order1 })}`);
     (s2.rows.includes("lumbar disc herniation|hidden") && !s2.groups.some((g) => /^Health/.test(g)) && !(await PV()).includes("lumbar disc herniation"))
       ? pass(`'Hide' in To check hides it and it stays listed there as hidden ("${s2.head}"), not moved into a kind`) : fail(`hide one: ${JSON.stringify(s2).slice(0, 400)}`);
     await page.evaluate((js) => eval(js).querySelector(".undo").click(), ckRow("lumbar disc herniation"));

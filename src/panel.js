@@ -228,7 +228,7 @@ function renderSide() {
     : el("span", { class: "done" }, `${byPh.size} hidden · nothing left to check`));
   const ck = $("sidecheck");
   ck.replaceChildren();
-  const q0 = $("sidefind").value.trim().toLowerCase();
+  const q0 = $("sidefind").value.trim().toLowerCase(), mode0 = $("sidesort").value;
   const done = busy ? [] : [...S.checked.values()].filter((d) => occursIn(S.doc, d.text) && (!q0 || d.text.toLowerCase().includes(q0)));
   const phOf = (t) => [...byPh.values()].find((g) => g.values.has(t))?.ph || "";
   if (items.length || done.length) {
@@ -238,14 +238,24 @@ function renderSide() {
         items.length ? el("span", { class: "allbtns" },
           el("button", { class: "ghost small", id: "keepallcheck", onclick: (e) => { e.preventDefault(); e.stopPropagation(); keepChecked(items); } }, "Keep all"),
           el("button", { class: "ghost small", id: "hideallcheck", onclick: (e) => { e.preventDefault(); e.stopPropagation(); hideChecked(items); } }, "Hide all")) : null));
-    for (const it of items) {
-      d.append(el("div", { class: `ckrow k-${it.kind}`, title: "Show where it is", onclick: () => goTo(it.text, false) },
-        el("span", { class: "ckt" }, it.text), el("span", { class: "ckwhy" }, it.why),
-        el("span", { class: "ckbtns" },
-          el("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); hideChecked([it]); } }, "Hide"),
-          it.kind === "for" ? null : el("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); keepChecked([it]); } }, "Keep"))));
-    }
-    for (const it of done) {
+    // One list, open and decided together, in a stable order (the panel's sort), so an item never jumps away
+    // when you decide on it (it used to drop to the bottom).
+    const KIND_ORDER = { topic: 0, sug: 1, for: 2 };
+    const posOf = (t) => { const i = S.doc.indexOf(t); return i < 0 ? Infinity : i; };
+    const countOf = (t) => S.doc.split(t).length - 1;
+    const list = [...items.filter((it) => !S.checked.has(it.text)), ...done];
+    const by = { kind: (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || posOf(a.text) - posOf(b.text),
+      order: (a, b) => posOf(a.text) - posOf(b.text), count: (a, b) => countOf(b.text) - countOf(a.text) || posOf(a.text) - posOf(b.text),
+      az: (a, b) => a.text.localeCompare(b.text) }[mode0] || ((a, b) => posOf(a.text) - posOf(b.text));
+    for (const it of list.sort(by)) {
+      if (!it.decision) {
+        d.append(el("div", { class: `ckrow k-${it.kind}`, title: "Show where it is", onclick: () => goTo(it.text, false) },
+          el("span", { class: "ckt" }, it.text), el("span", { class: "ckwhy" }, it.why),
+          el("span", { class: "ckbtns" },
+            el("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); hideChecked([it]); } }, "Hide"),
+            it.kind === "for" ? null : el("button", { class: "ghost", onclick: (e) => { e.stopPropagation(); keepChecked([it]); } }, "Keep"))));
+        continue;
+      }
       const ph = it.decision === "hidden" ? phOf(it.text) : "";
       d.append(el("div", { class: `ckrow done ${it.decision}`, title: "Show where it is", onclick: () => (ph ? goTo(ph, true) : goTo(it.text, false)) },
         el("span", { class: "ckt" }, it.text),
