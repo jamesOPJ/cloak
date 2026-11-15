@@ -900,7 +900,11 @@ async function revise(instr) {
     pushVersion(r, `${task}\n\n---\n${body}`);
     $("revise").value = "";
     onInputChange("revise");
-    $("revisenote").textContent = "";
+    // You are down here at the Revise box; the new version starts above. Say so, and offer the way up.
+    const n = S.conv.versions.length;
+    $("revisenote").replaceChildren(`✓ Version ${n} is ready, compared with version ${n - 1} (highlighted above).`,
+      el("button", { class: "ghost small gotop", onclick: () => $("result").scrollIntoView({ behavior: "smooth", block: "start" }) }, "↑ See it from the top"));
+    requestAnimationFrame(() => $("result").scrollIntoView({ behavior: "smooth", block: "start" }));
   } catch (e) {
     $("revisenote").textContent = `Cloud request failed: ${e?.code || ""} ${String(e?.message || e).slice(0, 160)}`;
   }
@@ -937,8 +941,10 @@ function showVersion(k) {
   $("ansleft").textContent = vsPrev ? `Version ${k}` : "Your original";
   $("ansright").textContent = `${n > 1 ? `Version ${k + 1}` : "Answer"} · restored on this computer`;
   $("cmpwrap").hidden = k === 0;
-  $("versions").replaceChildren(...(n > 1 ? c.versions.map((_, i) => el("button", { "aria-current": String(i === k),
-    title: `Show version ${i + 1}`, onclick: () => showVersion(i) }, String(i + 1))) : []));
+  for (const id of ["versions", "versions2"])
+    $(id).replaceChildren(...(n > 1 ? c.versions.map((_, i) => el("button", { "aria-current": String(i === k),
+      title: `Show version ${i + 1}`, onclick: () => showVersion(i) }, String(i + 1))) : []));
+  $("versions2wrap").hidden = n < 2;
   $("sentraw").textContent = v.sent;
   $("raw").textContent = v.raw;
   // Only items from YOUR TEXT count as left out (names you typed in an instruction don't).

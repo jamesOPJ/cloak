@@ -697,8 +697,17 @@ try {
     const rp = await page.$eval("#revisepreview", (e) => e.textContent);
     (!rp.includes("Grace Liu") && /\[PERSON_\d+\]/.test(rp)) ? pass(`revision instruction is protected: "${rp}"`) : fail(`revision not masked: ${rp}`);
     const beforeRev = bodies.length;
+    await page.bringToFront(); // smooth scrolling only runs in the front tab
+    await page.evaluate(() => document.getElementById("revise").scrollIntoView({ block: "center" }));
     await page.evaluate(() => document.getElementById("revisebtn").click());
     await wait(() => document.querySelectorAll("#versions button").length === 2, null, 90000).catch(() => {});
+    await new Promise((r) => setTimeout(r, 1500)); // let the scroll finish
+    const seen = await page.evaluate(() => { const r = document.getElementById("anslabel").getBoundingClientRect();
+      return { top: Math.round(r.top), vh: innerHeight, bottom2: document.querySelectorAll("#versions2 button").length,
+        cur2: document.querySelector('#versions2 button[aria-current="true"]')?.textContent, note: document.getElementById("revisenote").textContent }; });
+    (seen.top >= 40 && seen.top < seen.vh - 100 && seen.bottom2 === 2 && seen.cur2 === "2" && /Version 2 is ready/.test(seen.note))
+      ? pass(`after Revise the page scrolls to the new version's top ("${seen.note.slice(0, 40)}…"), and the version switch is also next to Revise`)
+      : fail(`after revise: ${JSON.stringify(seen)}`);
     const v = await page.evaluate(() => ({ n: document.querySelectorAll("#versions button").length, label: document.getElementById("anslabel").textContent,
       left: document.getElementById("ansleft").textContent, box: document.getElementById("revise").value }));
     (v.n === 2 && /version 2 of 2/.test(v.label) && v.left === "Version 1" && v.box === "")

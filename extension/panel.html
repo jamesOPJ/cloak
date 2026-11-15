@@ -162,7 +162,11 @@
     </div>
     <div class="ansfoot">
       <p id="resultmeta" class="fine"></p>
-      <button id="copy2" class="ghost small">Copy answer</button>
+      <span class="footright">
+        <!-- the same version switch as at the top, next to Revise where you are when a new version arrives -->
+        <span id="versions2wrap" class="fine" hidden>Version <span id="versions2" class="chips versions" aria-label="Versions"></span></span>
+        <button id="copy2" class="ghost small">Copy answer</button>
+      </span>
     </div>
     <div class="revise">
       <label for="revise" class="label sub">Revise this answer <span class="fine">as many times as you like · protected too</span></label>
