@@ -301,22 +301,31 @@ try {
     (s1.shown && s1.groups.some((g) => /^People \(\d+\)$/.test(g)) && s1.rows.some((r) => r === "[PERSON_1]=Yi-Wen Chen") && s1.rows.length === phInPreview && s1.check.includes("lumbar disc herniation"))
       ? pass(`side panel lists all ${s1.rows.length} hidden values by kind (${s1.groups.join(", ")}) and ${s1.check.length} to check`) : fail(`side panel: ${JSON.stringify(s1).slice(0, 400)} / preview ${phInPreview}`);
     // (before any smooth scrolling: a background tab resumes it on the first real mouse event)
-    // drag the panel by its title bar: it floats where it is dropped and the table takes the full width
+    // drag the panel from a ROW (not just the title bar): it floats where it is dropped, the table takes the full width,
+    // no text gets selected and the row does not jump (a real Mac: pressing on text selected it and nothing moved)
     await page.bringToFront(); // real mouse input is hit-tested against what is painted; a background tab is not repainted
-    await page.evaluate(() => document.getElementById("sidehead").scrollIntoView({ block: "center" }));
+    await page.evaluate(() => document.querySelector("#sidegroups .srow .sval").scrollIntoView({ block: "center" }));
     // the pinned panel is re-placed on the next frame after a scroll: measure only after that
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const h = await page.evaluate(() => { const r = document.querySelector("#sidehead > b").getBoundingClientRect(); const x = r.left + 10, y = r.top + r.height / 2;
-      return { x, y, at: document.elementFromPoint(x, y)?.outerHTML.slice(0, 50) }; });
+    const h = await page.evaluate(() => { const v = document.querySelector("#sidegroups .srow .sval"), r = v.getBoundingClientRect(), p = document.getElementById("side").getBoundingClientRect();
+      return { x: r.left + 8, y: r.top + r.height / 2, offX: r.left + 8 - p.left, offY: r.top + r.height / 2 - p.top, at: document.elementFromPoint(r.left + 8, r.top + r.height / 2)?.className }; });
+    const flashes0 = await page.evaluate(() => document.querySelectorAll("#rows .crow.flash").length);
     await page.mouse.move(h.x, h.y);
     await page.mouse.down();
     const dx = narrow ? 40 : -300; // a narrow window has no room to the left
-    await page.mouse.move(h.x + dx, h.y + 120, { steps: 6 });
+    await page.mouse.move(h.x + dx, h.y + 60, { steps: 8 });
     await page.mouse.up();
     const fl = await page.evaluate(() => { const s = document.getElementById("side"), r = s.getBoundingClientRect();
-      return { floating: s.classList.contains("floating"), free: s.closest(".cmpgrid").classList.contains("free"), x: Math.round(r.left), y: Math.round(r.top), pos: getComputedStyle(s).position }; });
-    (fl.floating && fl.free && fl.pos === "fixed" && Math.abs(fl.x - (narrow ? Math.min(h.x - 10 + dx - 12, 420 - 80) : h.x - 10 + dx - 12)) < 40)
-      ? pass(`dragging the title bar turns the panel into a floating window where you drop it (${fl.x}, ${fl.y})`) : fail(`drag: ${JSON.stringify({ fl, h })}`);
+      return { floating: s.classList.contains("floating"), free: s.closest(".cmpgrid").classList.contains("free"), x: Math.round(r.left), y: Math.round(r.top),
+        pos: getComputedStyle(s).position, sel: getSelection().toString(), flashes: document.querySelectorAll("#rows .crow.flash").length }; });
+    const wantX = Math.max(0, Math.min(h.x + dx - h.offX, (narrow ? 420 : 1280) - 80));
+    (fl.floating && fl.free && fl.pos === "fixed" && Math.abs(fl.x - wantX) < 30 && !fl.sel && fl.flashes === flashes0)
+      ? pass(`dragging from a row moves the panel (to ${fl.x}, ${fl.y}): no text selected, the row did not jump`) : fail(`drag: ${JSON.stringify({ fl, h, wantX, flashes0 })}`);
+    // a plain click on a row still jumps to it
+    const row = await page.evaluate(() => { const r = document.querySelector("#sidegroups .srow .sval").getBoundingClientRect(); return { x: r.left + 8, y: r.top + r.height / 2 }; });
+    await page.mouse.click(row.x, row.y);
+    const jumped = await page.evaluate(() => document.querySelectorAll("#rows .ph.hl").length);
+    jumped > 0 ? pass("a click without moving still jumps to the row") : fail("click on a row after the drag change did not jump");
     await page.evaluate(() => document.getElementById("sidemin").click());
     const folded = await page.evaluate(() => !document.getElementById("sidebody").checkVisibility());
     await page.evaluate(() => document.getElementById("sidemin").click());

@@ -173,6 +173,7 @@ let jump = { key: "", i: -1 };
 // Scroll the comparison to the next place this placeholder (or visible word) appears and outline every copy.
 function goTo(key, isPh) {
   document.querySelectorAll(".hl").forEach((n) => n.classList.remove("hl"));
+  document.querySelectorAll(".crow.flash").forEach((n) => n.classList.remove("flash")); // only the current jump is lit
   const hits = [];
   for (const box of [$("rows"), $("taskpreview"), $("revisepreview")]) {
     for (const n of box.querySelectorAll(isPh ? ".pv .ph, .ph" : ".sug, .topic, .foreign")) {
@@ -292,26 +293,46 @@ function placeSide() {
 let placing = false;
 addEventListener("scroll", () => { if (!placing) { placing = true; requestAnimationFrame(() => { placing = false; placeSide(); }); } }, { passive: true });
 {
-  let drag = null;
-  $("sidehead").addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || e.target.closest("button, input, select")) return;
-    const r = $("side").getBoundingClientRect();
-    prefs.side = { ...(prefs.side || {}), floating: true, x: r.left, y: r.top, w: (prefs.side?.floating && prefs.side.w) || r.width,
-      h: (prefs.side?.floating && prefs.side.h) || Math.min(r.height, innerHeight - 100) };
-    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-    $("sidehead").setPointerCapture(e.pointerId);
-    placeSide();
-    e.preventDefault();
+  // Drag from ANYWHERE on the panel (title bar, blank space, even a row): it becomes a drag once the pointer has
+  // moved a few pixels; a press without moving stays a normal click (a row still jumps to its place).
+  // Not a drag: text boxes, menus, buttons, the scrollbar, and the resize corner.
+  // (v0.19 only dragged by the title bar, and pressing on text selected it: reported on a real Mac.)
+  let drag = null, pend = null, swallowClick = false;
+  const side0 = $("side");
+  side0.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("input, select, textarea, button, a")) return;
+    const t = e.target, r = side0.getBoundingClientRect();
+    if (t.clientWidth && (e.offsetX > t.clientWidth || e.offsetY > t.clientHeight)) return; // on a scrollbar
+    if (side0.classList.contains("floating") && !prefs.side?.min && e.clientX > r.right - 20 && e.clientY > r.bottom - 20) return; // resize corner
+    pend = { x: e.clientX, y: e.clientY, id: e.pointerId, r };
+    e.preventDefault(); // pressing on text must not start selecting it
   });
-  $("sidehead").addEventListener("pointermove", (e) => {
+  side0.addEventListener("pointermove", (e) => {
+    if (pend && !drag && e.pointerId === pend.id && Math.hypot(e.clientX - pend.x, e.clientY - pend.y) > 4) {
+      const r = pend.r;
+      prefs.side = { ...(prefs.side || {}), floating: true, x: r.left, y: r.top, w: (prefs.side?.floating && prefs.side.w) || r.width,
+        h: (prefs.side?.floating && prefs.side.h) || Math.min(r.height, innerHeight - 100) };
+      drag = { dx: pend.x - r.left, dy: pend.y - r.top };
+      side0.setPointerCapture(e.pointerId);
+      side0.classList.add("dragging");
+    }
     if (!drag) return;
     prefs.side.x = e.clientX - drag.dx;
     prefs.side.y = e.clientY - drag.dy;
     placeSide();
   });
-  const stop = () => { if (drag) { drag = null; savePrefs(); } };
-  $("sidehead").addEventListener("pointerup", stop);
-  $("sidehead").addEventListener("pointercancel", stop);
+  const stop = () => {
+    pend = null;
+    if (!drag) return;
+    drag = null;
+    swallowClick = true; // the click that ends a drag must not also jump to a row
+    setTimeout(() => { swallowClick = false; }, 0);
+    side0.classList.remove("dragging");
+    savePrefs();
+  };
+  side0.addEventListener("pointerup", stop);
+  side0.addEventListener("pointercancel", stop);
+  side0.addEventListener("click", (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); swallowClick = false; } }, true);
   // resizing from the corner (CSS resize) is remembered too
   new ResizeObserver(() => {
     const side = $("side");
