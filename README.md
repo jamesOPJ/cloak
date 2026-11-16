@@ -1,7 +1,124 @@
-# Cloak
+# Cloak — use cloud AI without handing it your clients' data
 
-A Chrome extension that lets you use cloud AI without handing it your clients' personal data.
-On-device Gemini Nano (via Firebase AI Logic) replaces names, companies, numbers and accounts with
-placeholders; only the placeholder text goes to cloud Gemini; the answer is restored locally.
+Cloak is a Chrome extension for people who are not allowed to paste personal data into cloud AI:
+HR staff, lawyers, clinic admins, support agents, engineers with logs full of keys.
 
-Work in progress for #BuildHybridAI 2026.
+You paste your text. **Gemini Nano, running inside Chrome on your own computer, finds the private parts**
+(names, companies, addresses, sensitive topics) and fixed rules catch the rest (emails, phone numbers, amounts,
+card and account numbers, IDs, passwords, API keys, IBANs…). Everything private becomes a placeholder such as
+`[PERSON_1]`. **Only the placeholder text goes to cloud Gemini.** The answer comes back with placeholders and is
+**restored on your computer**, so you read it with the real names, and you can keep chatting the same way.
+
+Built for #BuildHybridAI 2026 (Firebase AI Logic). All code in this repository was written during the hackathon
+(started November 14, 2026).
+
+## How Cloak uses Firebase AI Logic (hybrid inference)
+
+The split between on-device and cloud is the privacy boundary, not a fallback:
+
+| Step | Where | Firebase AI Logic | What it sees |
+|---|---|---|---|
+| Find names, companies, addresses | **On device** — Gemini Nano in Chrome | `InferenceMode.ONLY_ON_DEVICE` (never falls back to the cloud) | your original text |
+| Flag sensitive topics (health, legal, unannounced deals, personal beliefs) | **On device** | `ONLY_ON_DEVICE` | your original text |
+| Answer, rewrite, summarize, keep chatting | **Cloud** — Gemini | `InferenceMode.ONLY_IN_CLOUD` | placeholders only |
+| Put the real values back | **On device** (plain code) | — | — |
+
+- **Remote Config** holds the on-device prompts (`names_prompt`, `topics_prompt`), the cloud system instruction
+  (`cloud_system`) and the cloud model (`cloud_model`), so they can be tuned without shipping a new build.
+- **App Check** protects the cloud calls (debug provider for this submission, as allowed by the rules).
+- If this computer cannot run Gemini Nano, Cloak stays locked and sends nothing: there is no "half-protected" mode.
+  Gemini Nano is only downloaded after the user agrees (size, time and disk space are shown first).
+
+Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact.js) (rules, masking, restoring),
+[`src/panel.js`](src/panel.js) (the app).
+
+## Features
+
+- **Side-by-side check, sentence by sentence**: your text on the left, exactly what the cloud will receive on the
+  right. Click any sentence on the left to edit it in place.
+- **Hidden items panel**: everything hidden, grouped by kind, with search and sort; a "To check" list of possible
+  names, sensitive topics and non-English parts with Hide / Keep / Undo; click an item to jump to it. The panel can
+  be moved anywhere with its Move button.
+- **Select any text to hide it**: as a new placeholder, as the same thing as an already hidden value, or as your own
+  word.
+- **Your rules** (always replace "Acme Corp, Acme" with "Client A") and **Lists** (import a column of people,
+  companies or projects from Excel or CSV; every entry gets its own placeholder; optional stable code names such as
+  `Employee-017`).
+- **Rule pack**: API keys of many vendors, JWTs, private keys, connection strings, internal hosts and IPs,
+  usernames in paths, IBAN/SWIFT/routing numbers, tax IDs and national IDs of many countries.
+- **Conversation**: your first message shows exactly what was sent; answers are restored on your computer, with
+  "Show changes" and "As sent"; follow-ups are masked too, the cloud gets the whole conversation (placeholders only),
+  and a value keeps the same placeholder for the whole conversation.
+- **Honest warnings**: if an answer leaves out details from your text, Cloak says which kinds and offers
+  "Ask again, keep everything"; text Cloak cannot check (non-English) must be confirmed before sending.
+- Your text is never stored. Only your rules, lists and saved instructions are kept, in `chrome.storage.local`.
+
+## Try it (judges)
+
+Requirements: desktop Chrome 139 or newer (Windows 10/11, macOS 13+, Linux), at least 22 GB free disk space, and
+a GPU with more than 4 GB of memory or 16 GB of RAM (Chrome's requirements for Gemini Nano).
+
+1. Download `cloak.zip` from the latest [release](../../releases) and unzip it.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, choose the unzipped `cloak` folder.
+3. Cloak opens in a tab. If Gemini Nano is not on this computer yet, press **Download Gemini Nano** (one time,
+   about 10 minutes).
+4. Paste a text with personal data (or use the sample below), write an instruction such as
+   "Rewrite this politely and keep every detail", press **Ask cloud Gemini**.
+
+Sample text (all made up):
+
+```
+Hi Margaret, following up on the Hollister & Vance settlement. Our client, Daniel Okafor, can accept $185,000
+if payment reaches account 4471-2290-118 by March 3. Call me at (415) 555-0142 or reply to
+d.reyes@hollistervance.com. Best, Diana Reyes
+```
+
+## Build from source
+
+Needs Node.js 22.
+
+```
+npm install
+```
+
+Create `.env` with your own Firebase web app config and an App Check debug token (Firebase console → App Check →
+Manage debug tokens). Names only, values are yours:
+
+```
+FIREBASE_API_KEY=
+FIREBASE_AUTH_DOMAIN=
+FIREBASE_PROJECT_ID=
+FIREBASE_STORAGE_BUCKET=
+FIREBASE_MESSAGING_SENDER_ID=
+FIREBASE_APP_ID=
+APPCHECK_DEBUG_TOKEN=
+```
+
+Enable Firebase AI Logic (Gemini Developer API) in that project, then:
+
+```
+node build.mjs          # unpacked extension in dist/
+node build.mjs --zip    # also cloak.zip
+```
+
+## Tests
+
+```
+npm test                # 62 unit tests: rules, masking, restoring, lists, topics, diffs, speed on hostile input
+node e2e/privacy.e2e.mjs [--dark] [--narrow] [--download] [--no-fake]
+```
+
+The end-to-end test drives the real extension in Chrome (with a stand-in for Gemini Nano), records **every network
+request body**, and fails if any of ~100 sensitive values from the test texts appears in any of them. Every
+protection was also checked the other way round: break it on purpose, and a test must fail.
+
+## Limits
+
+- Finding names needs English text (Gemini Nano's supported languages); fixed rules work on any text. Non-English
+  parts are marked in red and must be hidden by hand or confirmed before sending.
+- Cloak hides what it finds; it cannot know your private project names or nicknames unless you add them to
+  Your rules or Lists.
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).

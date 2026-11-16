@@ -3,8 +3,9 @@
   "version": "1.0.0",
   "description": "Chrome extension: on-device Gemini Nano hides personal data before cloud Gemini sees it (Firebase AI Logic hybrid inference).",
   "scripts": {
-    "test": "node --test test/",
-    "build": "node build.mjs"
+    "test": "node --test test/*.test.js",
+    "build": "node build.mjs",
+    "e2e": "node e2e/privacy.e2e.mjs"
   },
   "keywords": [],
   "author": "",
