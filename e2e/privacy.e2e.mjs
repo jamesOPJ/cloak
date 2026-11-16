@@ -235,7 +235,7 @@ try {
     await setAndWait(HR.text);
     let checks = await page.$eval("#checks", (e) => e.textContent);
     const marks = await page.$$eval("#rows .pv .topic", (es) => es.map((e) => e.textContent));
-    /Sensitive: 2 health details, 1 unannounced business detail visible/.test(checks)
+    /Sensitive: 5 health details, 1 unannounced business detail visible/.test(checks)
       ? pass(`topics flagged, not hidden: "${checks.match(/Sensitive:[^H]*/)[0].trim()}"`) : fail(`topic line wrong: ${checks}`);
     marks.includes("lumbar disc herniation") && marks.includes("M51.26") && !marks.includes("back pain")
       ? pass(`purple marks on visible topic phrases: ${marks.join(" | ")} (invented "back pain" dropped)`) : fail(`topic marks: ${marks.join(" | ")}`);
@@ -243,8 +243,8 @@ try {
     await page.evaluate(() => document.getElementById("hidetopics").click());
     const pv = await PV();
     checks = await page.$eval("#checks", (e) => e.textContent);
-    const still = ["lumbar disc herniation", "M51.26", "negotiating to acquire"].filter((v) => pv.includes(v));
-    !still.length && /\[HEALTH_1\]/.test(pv) && /\[DEAL_1\]/.test(pv) && /Sensitive topics: 3 hidden/.test(checks)
+    const still = ["lumbar disc herniation", "M51.26", "negotiating to acquire", "sick leave", "Sick Leave", "medical certificate"].filter((v) => pv.includes(v));
+    !still.length && /\[HEALTH_1\]/.test(pv) && /\[DEAL_1\]/.test(pv) && /Sensitive topics: 6 hidden/.test(checks)
       ? pass("'Hide them' hides every flagged phrase as [HEALTH_n] / [DEAL_n]") : fail(`after Hide them: still ${still.join(", ")} / ${checks}`);
     const LEGAL = SAMPLES.find((x) => x.name === "Legal email");
     await setAndWait(LEGAL.text);

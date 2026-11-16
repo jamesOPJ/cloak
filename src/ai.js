@@ -20,14 +20,16 @@ export const DEFAULTS = {
     "Copy each name exactly as written in the text. Do not list job titles, departments or generic words. " +
     "Output only the list.\n\nTEXT:\n{text}",
   // Sensitive topics: offered for hiding, never hidden automatically. "private topics" is also how the e2e fake spots it.
+  // "One line for EACH phrase": with "for each one you find", Nano answered one line per kind on a real Mac.
   topics_prompt:
-    "Find private topics in the text below. Look for:\n" +
-    "HEALTH: illnesses, diagnoses, symptoms, medicines, treatments, disabilities, pregnancy, test results.\n" +
+    "Find every phrase in the text below that reveals one of these private topics:\n" +
+    "HEALTH: illnesses, diagnoses, symptoms, medicines, treatments, disabilities, pregnancy, medical leave, test results.\n" +
     "LEGAL: lawsuits, legal disputes, arrests, crimes, court cases, settlements, investigations.\n" +
     "DEAL: mergers, acquisitions, layoffs, unannounced results or other non-public business plans.\n" +
     "PRIVATE: religion, sexual orientation, political views, immigration status, union membership.\n" +
-    "For each one you find, write one line with its kind and the exact words from the text (at most six words), like this:\n" +
+    "Write one line for EACH phrase, with its kind and the exact words from the text (at most six words):\n" +
     "HEALTH: <exact words>\n" +
+    "The same kind can appear on many lines: if the text mentions three health details, write three HEALTH lines.\n" +
     "If there are none, write NONE. Output only the lines.\n\nTEXT:\n{text}",
   cloud_system:
     "The user's text contains placeholders such as [PERSON_1], [ORG_2], [MONEY_1] or [EMAIL_1]. " +

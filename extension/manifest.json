@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Cloak — private AI requests",
   "short_name": "Cloak",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "description": "Hide names, companies, numbers and accounts on your own computer before cloud AI sees your text.",
   "minimum_chrome_version": "139",
   "icons": {

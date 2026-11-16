@@ -4,7 +4,7 @@ import {
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
   alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
   parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes, TOPIC_TYPES,
-  listSpans, validLists, parseTable, looksLikeHeader, nameColumn, cleanEntries, codeName, nameClusters, LIST_KINDS, inlineDiff,
+  listSpans, validLists, parseTable, looksLikeHeader, nameColumn, cleanEntries, codeName, nameClusters, LIST_KINDS, inlineDiff, mergeTopics,
 } from "./redact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -57,9 +57,7 @@ function needsConfirm() {
 
 // Sensitive-topic phrases that are still (partly) visible to the cloud and that the user has not chosen to keep.
 function allTopics() {
-  const out = [];
-  for (const t of [...S.topicRule, ...S.topicModel]) if (!out.some((o) => o.text === t.text)) out.push(t);
-  return out.filter((t) => occursIn(S.doc, t.text));
+  return mergeTopics([...S.topicModel, ...S.topicRule].filter((t) => occursIn(S.doc, t.text)));
 }
 function visibleTopics() {
   return allTopics().filter((t) => !S.topicsKept.has(t.text) && !S.revealed.has(t.text) && uncoveredIn(S.doc, t.text, S.pieces || []));

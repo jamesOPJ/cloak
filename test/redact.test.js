@@ -4,7 +4,7 @@ import {
   ruleSpans, groundSpans, parseNameList, guessType, repairNearMisses, mask, unmask,
   droppedPlaceholders, suggestions, leaks, occursIn, customSpans, unsupportedRuns, rowRanges, alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
   parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes,
-  parseTable, looksLikeHeader, nameColumn, cleanEntries, validLists, listSpans, codeName, nameClusters, inlineDiff,
+  parseTable, looksLikeHeader, nameColumn, cleanEntries, validLists, listSpans, codeName, nameClusters, inlineDiff, mergeTopics,
 } from "../src/redact.js";
 import { SAMPLES } from "./samples.js";
 
@@ -436,8 +436,9 @@ test("topics: fixed rules find diagnosis codes, diagnoses and doses in the user'
   const got = topicRuleSpans(hr).map((x) => `${x.type}:${x.text}`);
   assert.ok(got.includes("HEALTH:M51.26") && got.includes("HEALTH:lumbar disc herniation"), got.join(" | "));
   assert.deepEqual(topicRuleSpans("Take metformin 500 mg twice a day.").map((x) => x.text), ["metformin 500 mg"]);
+  const want = { "Legal email": ["LEGAL:settlement"], "Clinic admin": ["HEALTH:MRI"] };
   for (const s of SAMPLES.filter((x) => !["HR letter"].includes(x.name)))
-    assert.deepEqual(topicRuleSpans(s.text), [], s.name);
+    assert.deepEqual(topicRuleSpans(s.text).map((x) => `${x.type}:${x.text}`), want[s.name] || [], s.name);
 });
 
 test("topics: a phrase counts as visible while any part of it is not hidden", () => {
@@ -567,4 +568,22 @@ test("inline diff for a chat bubble: the new text with removed and added words m
   // removed words never stick to their neighbours ("metomorow" was shown in a bubble)
   const shown = d.parts.map((p) => p.t).join("");
   assert.ok(/me tomorow tomorrow about/.test(shown) && /the the contract/.test(shown), shown);
+});
+
+test("topics: word lists flag every health, legal and deal phrase (the model named only one per kind on a real Mac)", () => {
+  const ex = "Sarah Lin was diagnosed with breast cancer and will start chemotherapy on Monday, so she is on medical leave until March. " +
+    "Also, the lawsuit from Brightwave Media goes to mediation on February 12. Finally, we are in final talks to acquire Northpeak Analytics for $38 million.";
+  const got = mergeTopics(topicRuleSpans(ex)).map((x) => `${x.type}:${x.text}`).sort();
+  assert.deepEqual(got, ["DEAL:acquire Northpeak Analytics", "HEALTH:breast cancer", "HEALTH:chemotherapy", "HEALTH:medical leave",
+    "LEGAL:lawsuit", "LEGAL:mediation"].sort());
+  // overlapping finds merge into the longer one; a different spelling keeps its own entry (hiding is spelling-exact)
+  const m = mergeTopics([{ text: "acquire Chengguang Semiconductor", type: "DEAL" }, { text: "negotiating to acquire Chengguang Semiconductor", type: "DEAL" },
+    { text: "Sick Leave", type: "HEALTH" }, { text: "sick leave", type: "HEALTH" }]).map((x) => x.text);
+  assert.deepEqual(m.sort(), ["Sick Leave", "negotiating to acquire Chengguang Semiconductor", "sick leave"].sort());
+  // a deal phrase stops at the end of the sentence; finance words are not legal matters
+  assert.deepEqual(topicRuleSpans("We plan to acquire Chengguang Semiconductor. The deal closes soon.").map((x) => x.text), ["acquire Chengguang Semiconductor"]);
+  assert.deepEqual(topicRuleSpans("The trade settlement date is T+2; check the settlement account and payment settlement.").map((x) => x.text), []);
+  assert.deepEqual(topicRuleSpans("This tool aids readers; Sue will stroke the cat. A stroke of luck.").map((x) => x.text), []);
+  // found by scanning licenses, the Python standard library and READMEs
+  assert.deepEqual(topicRuleSpans("Subject to the conditions stated herein. Set a conditional breakpoint. An undocumented API. class Action(Base):").map((x) => x.text), []);
 });

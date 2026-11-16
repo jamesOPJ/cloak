@@ -721,15 +721,44 @@ export function groundTopics(text, items) {
 // Fixed rules that need no model: diagnosis codes, "diagnosis: ...", a medicine with its dose.
 const TOPIC_RULES = [
   ["HEALTH", /\bICD-?(?:9|10|11)(?:-CM)?\s{0,3}(?:code\s{0,3})?[:#]?\s{0,3}(?<v>[A-TV-Z]\d{2}(?:\.\d{1,4}[A-Z]?)?)\b/g],
-  ["HEALTH", /\b(?:diagnosis|diagnosed with|condition)\s{0,3}[:\-–]?\s{0,3}(?<v>[A-Za-z0-9][\w'’-]*(?: [\w'’-]+){0,6}?)(?=\s*[,.;:)(\n]|\s+(?:and|ICD|on|in|since)\b|$)/gi],
+  // ("condition" was dropped: it flagged "conditions stated herein" and "conditional breakpoint" in ordinary text)
+  ["HEALTH", /\b(?:diagnosis|diagnosed with)(?![a-z])\s{0,3}[:\-–]?\s{0,3}(?<v>[A-Za-z0-9][\w'’-]*(?: [\w'’-]+){0,6}?)(?=\s*[,.;:)(\n]|\s+(?:and|ICD|on|in|since)\b|$)/gi],
   ["HEALTH", /\b[A-Za-z][a-z]{3,}\s\d+(?:\.\d+)?\s?(?:mg|mcg|µg|ml|mL|IU)\b/g],
+  // Word lists: phrases that reveal a topic by themselves, so every one is flagged even when the on-device model
+  // names only one per kind (seen on a real Mac: "1 health detail" for a text with cancer, chemotherapy and
+  // medical leave). Only clear-cut words: a flag is an offer to hide, but too many flags are noise.
+  ["HEALTH", new RegExp("\\b(?:" + [
+    "chemo(?:therapy)?", "radiotherapy", "radiation therapy", "dialysis", "surgery", "biopsy", "mastectomy", "transplant",
+    "physiotherapy", "psychotherapy", "rehab(?:ilitation)?", "miscarriage", "abortion", "pregnan(?:t|cy)", "maternity leave",
+    "paternity leave", "medical leave", "sick leave", "disability leave", "medical certificate", "prescriptions?",
+    "medication", "antidepressants?", "insulin", "cancer", "tumou?rs?", "leukemia", "lymphoma", "diabetes", "diabetic", "hypertension",
+    "heart attack", "(?:had|suffered|after) a stroke", "asthma", "epilepsy", "dementia", "Alzheimer['’]?s", "Parkinson['’]?s",
+    "autism", "autistic", "bipolar", "schizophreni[ac]", "clinical depression", "panic attacks?", "eating disorder", "anorexia",
+    "bulimia", "addiction", "alcoholism", "overdose", "suicidal", "self-harm", "hepatitis", "blood test", "CT scan", "x-rays?",
+    "hospitali[sz]ed", "psychiatrist", "oncologist", "(?:his|her|their|my) therapist", "disability"].join("|") + ")\\b", "gi")],
+  ["HEALTH", /\b(?:MRI|HIV|AIDS|IVF|ADHD|PTSD|ICU)\b/g], // capitals only ("aids" is a verb)
+  ["LEGAL", new RegExp("\\b(?:" + [
+    "lawsuits?", "sued", "suing", "class[- ]action (?:lawsuit|suit|claim)s?", "litigation", "arbitration", "mediation", "subpoena(?:ed)?", "indict(?:ed|ment)",
+    "arrested", "arrest warrant", "convicted", "conviction", "criminal record", "charged with", "plea deal", "court case",
+    "court order", "restraining order", "custody (?:battle|dispute|case)", "divorce", "bankruptcy", "cease and desist",
+    "deposition", "plaintiff", "defendant", "legal action", "police report", "probation", "parole", "misconduct",
+    "disciplinary action", "whistleblow(?:er|ing)", "under investigation",
+    "(?<!(?:trade|payment|cash|net|gross)\\s)settlement(?!\\s+(?:date|period|account|cycle|instructions?|bank))"].join("|") + ")\\b", "gi")],
+  // unannounced deals: "acquire Northpeak Analytics", "merger with Acme Corp", layoffs
+  ["DEAL", /\b(?:acquire|acquiring|acquisition of|buy(?:ing)? out|merger with|merge with|merging with|take(?:ing)? over|takeover of)\s+(?:the\s+)?(?:[A-Z][\w&'’-]*(?:\s(?=[A-Z])|\b)){1,4}/g],
+  ["DEAL", /\b(?:lay(?:ing)? off \d[\d,]* (?:employees|staff|people|workers)|layoffs|redundancies|restructuring plan|downsizing|hiring freeze|term sheet|letter of intent|IPO)\b/gi],
+  ["PRIVATE", new RegExp("\\b(?:" + [
+    "sexual orientation", "(?:is|am|are|came out as|coming out as) (?:gay|lesbian|bisexual|transgender|trans|queer)", "gender transition",
+    "(?:his|her|their|my) (?:religion|faith)", "(?:is|am|are|a) (?:devout|practicing|practising) (?:Muslim|Christian|Jew|Catholic|Hindu|Buddhist|Sikh)",
+    "converted to (?:Islam|Christianity|Judaism|Buddhism|Hinduism|Catholicism)", "political views", "voted for", "immigration status",
+    "visa status", "undocumented (?:immigrants?|migrants?|workers?|status)", "asylum", "green card", "work permit", "deportation", "union member(?:ship)?", "joined the union"].join("|") + ")\\b", "gi")],
 ];
 export function topicRuleSpans(text) {
   const out = [];
   for (const [type, re] of TOPIC_RULES) {
     re.lastIndex = 0;
     for (const m of text.matchAll(re)) {
-      const t = (m.groups?.v ?? m[0]).trim();
+      const t = (m.groups?.v ?? m[0]).trim().replace(/[\s,.;:]+$/, "");
       if (t.length >= 3 && !TOO_VAGUE.test(t) && !out.some((o) => o.text === t)) out.push({ text: t, type, by: "rule" });
     }
   }
@@ -877,4 +906,16 @@ export function nameClusters(words) {
   const groups = new Map();
   ws.forEach((w, i) => { const r = find(i); groups.set(r, [...(groups.get(r) || []), w]); });
   return [...groups.values()];
+}
+
+// The same topic found twice ("acquire X" by a rule inside "negotiating to acquire X" by the model): keep only the
+// longer phrase, since hiding it hides the shorter one too.
+export function mergeTopics(list) {
+  const out = [];
+  for (const t of [...list].sort((a, b) => b.text.length - a.text.length)) {
+    const low = t.text.toLowerCase();
+    // "Sick Leave" and "sick leave" both stay: hiding matches the exact spelling, so each needs its own entry
+    if (!out.some((o) => o.text === t.text || (o.text.length > t.text.length && o.text.toLowerCase().includes(low)))) out.push(t);
+  }
+  return out;
 }
