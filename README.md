@@ -9,6 +9,8 @@ card and account numbers, IDs, passwords, API keys, IBANs…). Everything privat
 `[PERSON_1]`. **Only the placeholder text goes to cloud Gemini.** The answer comes back with placeholders and is
 **restored on your computer**, so you read it with the real names, and you can keep chatting the same way.
 
+**Demo video (2 min):** https://youtu.be/hOUhx2qO6x8
+
 Built for #BuildHybridAI 2026 (Firebase AI Logic). All code in this repository was written during the hackathon
 (started November 14, 2026).
 
