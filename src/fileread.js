@@ -70,18 +70,21 @@ function crop(src, y0, y1, maxW) {
   return c;
 }
 
-/** Reads one picture (a canvas) with Nano, strip by strip. ratio: strip height / width, or "whole". */
-export async function readCanvas(canvas, { ratio = AI.ocrStrip(), signal, onStrip, prompt } = {}) {
+/** Reads one picture (a canvas) with Nano, strip by strip. ratio: strip height / width, or "whole".
+ *  onStrip(i, n, [top, bottom] as shares of the height) before each strip; onText(text so far, strip i) while Nano writes. */
+export async function readCanvas(canvas, { ratio = AI.ocrStrip(), signal, onStrip, onText, prompt } = {}) {
   const whole = !(Number(ratio) > 0);
   const strips = whole ? [[0, canvas.height]] : stripRows(inkRows(canvas), canvas.width, ratio);
   const parts = [];
   let ms = 0;
   for (let i = 0; i < strips.length; i++) {
     if (signal?.aborted) break;
-    onStrip?.(i, strips.length);
     const [y0, y1] = strips[i];
+    onStrip?.(i, strips.length, [y0 / canvas.height, y1 / canvas.height]);
     const img = crop(canvas, y0, y1, whole ? 2048 : 1536);
-    const r = await AI.readPicture(await asBase64(img), prompt);
+    const before = joinStrips(parts);
+    const r = await AI.readPicture(await asBase64(img), prompt,
+      onText && ((t) => onText(joinStrips([before, cleanOcr(t)]), i)));
     parts.push(cleanOcr(r.text));
     ms += r.ms;
   }
@@ -102,9 +105,22 @@ async function pictureCanvas(file) {
   return c;
 }
 
+/** A small copy of a page or picture for the reading card (the panel draws it; nothing is stored). */
+function thumbOf(src, w = 240) {
+  const c = document.createElement("canvas");
+  const s = w / src.width;
+  c.width = w; c.height = Math.max(1, Math.round(src.height * s));
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
 /**
  * file -> { text, kind, pages, textPages, scannedPages, skippedPages, strips, ms, stopped }
- * onProgress({ step: "pdf" | "picture", page, pages, strip, strips }) is called before each slow step.
+ * onProgress({ step: "pdf" | "picture", page, pages, strip, strips, band, thumb, text }) is called before each slow step
+ * and while Nano writes: thumb = a small canvas of the page or picture, band = [top, bottom] share being read now,
+ * text = the text read so far from this page or picture.
  */
 export async function readFile(file, { onProgress, signal } = {}) {
   const kind = fileKind(file.name, file.type);
@@ -116,7 +132,12 @@ export async function readFile(file, { onProgress, signal } = {}) {
     if (file.size > LIMITS.pictureBytes) throw new FileReadError("That picture is too big (30 MB at most).");
     await needPictures();
     const canvas = await pictureCanvas(file);
-    const r = await readCanvas(canvas, { signal, onStrip: (strip, strips) => onProgress?.({ step: "picture", strip, strips }) });
+    const thumb = thumbOf(canvas);
+    let at = { step: "picture", strip: 0, strips: 1, thumb };
+    onProgress?.(at);
+    const r = await readCanvas(canvas, { signal,
+      onStrip: (strip, strips, band) => onProgress?.(at = { ...at, strip, strips, band, text: at.text }),
+      onText: (text) => onProgress?.(at = { ...at, text }) });
     Object.assign(out, { text: r.text, pages: 1, scannedPages: 1, strips: r.strips, stopped: !!signal?.aborted });
     out.ms = Math.round(performance.now() - t0);
     return out;
@@ -140,13 +161,20 @@ export async function readFile(file, { onProgress, signal } = {}) {
   try {
     out.pages = doc.numPages;
     const texts = [];
+    let thumb = null;
     const last = Math.min(doc.numPages, LIMITS.pdfPages);
     for (let i = 1; i <= last; i++) {
       if (signal?.aborted) { out.stopped = true; break; }
-      onProgress?.({ step: "pdf", page: i, pages: doc.numPages });
       const page = await doc.getPage(i);
+      // the first page gets a small picture on the reading card (cheap at this size); later pages keep it
+      if (i === 1) {
+        const v = page.getViewport({ scale: 240 / page.getViewport({ scale: 1 }).width });
+        const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+        try { await page.render({ canvas: c, viewport: v, intent: "print" }).promise; thumb = c; } catch { /* no picture, still readable */ }
+      }
+      onProgress?.({ step: "pdf", page: i, pages: doc.numPages, thumb });
       let t = reflow(linesFromItems((await page.getTextContent()).items));
-      if (t.replace(/\s/g, "").length >= 20) { out.textPages++; texts.push(t); continue; }
+      if (t.replace(/\s/g, "").length >= 20) { out.textPages++; texts.push(t); onProgress?.({ step: "pdf", page: i, pages: doc.numPages, thumb, text: t }); continue; }
       // no text layer: a scanned page (or a blank one). Read it as a picture.
       if (out.scannedPages >= LIMITS.scannedPages) { out.skippedPages.push(i); continue; }
       await needPictures();
@@ -156,7 +184,10 @@ export async function readFile(file, { onProgress, signal } = {}) {
       canvas.width = Math.round(viewport.width); canvas.height = Math.round(viewport.height);
       // "print": render without waiting for screen repaints, which never come while the Cloak tab is in the background
       await page.render({ canvas, viewport, intent: "print" }).promise;
-      const r = await readCanvas(canvas, { signal, onStrip: (strip, strips) => onProgress?.({ step: "picture", page: i, pages: doc.numPages, strip, strips }) });
+      let at = { step: "picture", page: i, pages: doc.numPages, strip: 0, strips: 1, thumb: thumbOf(canvas) };
+      const r = await readCanvas(canvas, { signal,
+        onStrip: (strip, strips, band) => onProgress?.(at = { ...at, strip, strips, band, text: at.text }),
+        onText: (text) => onProgress?.(at = { ...at, text }) });
       out.scannedPages++;
       out.strips += r.strips;
       if (r.text) texts.push(r.text);

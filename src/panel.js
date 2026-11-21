@@ -43,6 +43,7 @@ const S = {
   editing: null,   // { start, end } of the row being edited in place, or null
   checked: new Map(), // "To check" decisions for this text: text -> { kind, type, why, decision: "hidden" | "kept" }
   checkFolded: false,
+  fresh: null,     // { from, at }: text from this position just came from a file (its rows light up for a moment)
   textOpen: true,  // step 1's big text box is shown (always when empty; folds away once there is text)
 };
 
@@ -406,7 +407,10 @@ function renderPreview() {
         ...r.segs.map((g) => (g.ph ? el("mark", { class: "was", title: `Hidden as ${g.ph}` }, g.t) : g.t)));
       const right = el("div", { class: "pv" });
       renderMasked(right, r.masked);
-      rows.append(el("div", { class: `crow${r.para && i ? " para" : ""}${r.orig.trim() ? "" : " blank"}` },
+      // rows that just came from a file light up; the delay keeps the fade going when the table is redrawn
+      const fresh = S.fresh && r.start >= S.fresh.from && performance.now() - S.fresh.at < 2600;
+      rows.append(el("div", { class: `crow${r.para && i ? " para" : ""}${r.orig.trim() ? "" : " blank"}${fresh ? " fresh" : ""}`,
+        style: fresh ? `--fd:${-Math.round(performance.now() - S.fresh.at)}ms` : "" },
         el("span", { class: "ln" }, String(i + 1)), left, right));
     });
   }
@@ -1255,28 +1259,92 @@ $("cleartext").addEventListener("click", () => { S.textOpen = true; setText("");
 
 // ---------- step 1: PDFs and pictures become text on this computer ----------
 // Text is ADDED after what is already there (several screenshots, or a PDF plus a note), never replaced.
-const F = { busy: false, msg: "", tone: "", need: null, retry: null, abort: null, t0: 0, partT0: 0, partMs: [] };
+// While a file is read, a card shows a small picture of it, the part being read right now, a progress bar,
+// the seconds so far and the words as Nano writes them, so the user always sees that something is happening.
+const F = { busy: false, msg: "", tone: "", need: null, retry: null, abort: null, t0: 0, file: null, p: null,
+  stripKey: "", stripT0: 0, partMs: [], timer: null, thumb: null };
 const secs = (ms) => `${Math.max(1, Math.round(ms / 1000))} s`;
 const pages = (n) => plural(n, "page", "pages");
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 function renderFile() {
-  $("filestatus").hidden = !F.msg;
+  $("filestatus").hidden = F.busy || !F.msg;
   $("filestatus").className = "filestatus" + (F.tone ? " " + F.tone : "");
   $("filemsg").textContent = F.msg;
   $("filestop").hidden = !F.busy;
   $("fileenable").hidden = F.busy || F.need !== "download";
   $("fileok").hidden = F.busy || !F.msg;
+  $("fileshow").hidden = F.busy || !F.msg || !F.freshFrom;
   $("file").disabled = F.busy;
+  renderReading();
 }
-function fileProgress(file, p) {
-  if (p.step === "pdf") return `Reading ${file.name}: page ${p.page} of ${p.pages}…`;
-  // pictures: Nano takes several seconds per strip, so say how far along it is and roughly how long is left
+function renderReading() {
+  const card = $("reading");
+  card.hidden = !F.busy;
+  if (!F.busy || !F.file) return;
+  const p = F.p || {}, now = performance.now();
+  $("rname").textContent = F.file.name;
+  $("rtime").textContent = secs(now - F.t0);
+  $("rkind").textContent = (F.file.name.match(/\.([a-z0-9]{2,4})$/i)?.[1] || (p.step === "pdf" ? "pdf" : "img")).toUpperCase();
+  // the small picture of the file (drawn once per page or picture)
+  const box = $("rthumb");
+  if (p.thumb && p.thumb !== F.thumb) {
+    F.thumb = p.thumb;
+    box.querySelector("canvas")?.remove();
+    const c = document.createElement("canvas");
+    c.width = p.thumb.width; c.height = p.thumb.height;
+    c.getContext("2d").drawImage(p.thumb, 0, 0);
+    box.prepend(c);
+  } else if (!p.thumb && !F.thumb) box.querySelector("canvas")?.remove();
+  // which part of it Nano is reading right now
+  const band = $("rband");
+  const banded = p.step === "picture" && !!p.band;
+  band.hidden = !banded;
+  box.classList.toggle("banded", banded);
+  if (banded) {
+    // the thumbnail box shows the top of a long page; keep the band inside what is visible
+    // shown = how much of the picture's height fits in the box (more than 1 for a wide screenshot)
+    const shown = F.thumb && box.clientWidth ? (box.clientHeight / box.clientWidth) * (F.thumb.width / F.thumb.height) : 1;
+    const top = Math.min(p.band[0], 1), bottom = Math.min(p.band[1], 1);
+    const off = bottom > shown ? bottom - shown : 0; // a long picture slides up so the part being read stays in view
+    if (F.thumb) box.querySelector("canvas").style.transform = off ? `translateY(${-off * 100}%)` : "";
+    band.style.top = `${((top - off) / shown) * 100}%`;
+    band.style.height = `${Math.max(4, ((bottom - top) / shown) * 100)}%`;
+  } else if (F.thumb) box.querySelector("canvas").style.transform = "";
+  // what is happening, in words, and how far along it is
+  let step, frac;
+  const est = F.partMs.length ? F.partMs.reduce((x, y) => x + y, 0) / F.partMs.length : 9000;
+  if (!p.step) { step = "Opening the file…"; frac = 0.03; }
+  else if (p.step === "pdf") {
+    step = `Taking the text out of page ${p.page} of ${p.pages}`;
+    frac = (p.page - (p.text ? 0 : 0.5)) / p.pages;
+  } else {
+    const where = p.page ? `page ${p.page} of ${p.pages}` : "the picture";
+    const part = p.strips > 1 ? `, part ${p.strip + 1} of ${p.strips}` : "";
+    const left = F.partMs.length ? ` · about ${secs(Math.max(1000, est * (p.strips - p.strip) - (now - F.stripT0)))} left` : "";
+    step = `On-device AI is reading ${where}${part}${left}`;
+    const inner = (p.strip + Math.min(0.92, (now - F.stripT0) / est)) / p.strips;
+    frac = p.page ? (p.page - 1 + inner) / p.pages : inner;
+  }
+  if ($("rstep").textContent !== step) $("rstep").textContent = step;
+  $("rbarfill").style.width = `${Math.round(Math.max(0.03, Math.min(1, frac)) * 100)}%`;
+  // the newest words (the box shows the last lines)
+  const live = $("rlive");
+  const t = (p.text || "").slice(-240);
+  if (live.dataset.t !== t) {
+    live.dataset.t = t;
+    live.replaceChildren(...(t ? [el("span", {}, t, el("i", { class: "caret" }))] : []));
+  }
+}
+function fileProgress(p) {
+  // time each strip Nano reads, to say roughly how long is left
+  const key = p.step === "picture" ? `${p.page || 0}:${p.strip}` : "";
   const now = performance.now();
-  if (p.strip > 0) F.partMs.push(now - F.partT0);
-  F.partT0 = now;
-  const avg = F.partMs.length ? F.partMs.reduce((a, b) => a + b, 0) / F.partMs.length : 0;
-  const where = p.page ? ` (page ${p.page} of ${p.pages} is a picture)` : "";
-  const left = avg ? ` · about ${secs(avg * (p.strips - p.strip))} left` : " · a few seconds per part";
-  return `Reading ${file.name} with on-device AI${where}: part ${p.strip + 1} of ${p.strips}${left}`;
+  if (key && key !== F.stripKey) {
+    if (F.stripKey) F.partMs.push(now - F.stripT0);
+    F.stripKey = key; F.stripT0 = now;
+  }
+  F.p = p;
+  renderReading();
 }
 function fileSummary(file, r) {
   const n = r.text.length.toLocaleString("en-US");
@@ -1290,21 +1358,40 @@ function fileSummary(file, r) {
   if (r.stopped) m += " Stopped: kept what was read so far.";
   return { m, note: !!(r.scannedPages || r.skippedPages.length || r.stopped || !r.text) };
 }
+// After reading, the new sentences in step 2 light up. When they were added below earlier text, "Show new text"
+// takes you there (the page never jumps by itself, so the message above stays in view).
+function showFresh() {
+  if (F.freshFrom == null) return;
+  S.fresh = { from: F.freshFrom, at: performance.now() };
+  renderPreview();
+  document.querySelector("#rows .crow.fresh")?.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+}
 async function readFiles(list) {
   const files = [...list].filter(Boolean);
   if (!files.length || F.busy) return;
-  Object.assign(F, { busy: true, need: null, retry: null, tone: "", abort: new AbortController(), t0: performance.now() });
+  Object.assign(F, { busy: true, need: null, retry: null, tone: "", msg: "", freshFrom: null, abort: new AbortController() });
+  F.timer = setInterval(renderReading, 250);
   const said = [];
-  let note = false;
+  let note = false, freshFrom = null;
   try {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       if (F.abort.signal.aborted) break;
-      F.partMs = []; F.partT0 = performance.now();
-      F.msg = `Opening ${file.name}…`; renderFile();
+      Object.assign(F, { file, p: null, thumb: null, t0: performance.now(), stripKey: "", partMs: [] });
+      renderFile();
       try {
-        const r = await readFile(file, { signal: F.abort.signal, onProgress: (p) => { F.msg = fileProgress(file, p); renderFile(); } });
-        if (r.text) { S.textOpen = false; setText(appendText($("text").value, r.text)); }
+        const r = await readFile(file, { signal: F.abort.signal, onProgress: fileProgress });
+        // a quick PDF still shows the card for a moment, so the user sees what happened
+        const shown = performance.now() - F.t0;
+        if (shown < 900) await new Promise((res) => setTimeout(res, 900 - shown));
+        if (r.text) {
+          const cur = $("text").value.replace(/\s+$/, "");
+          freshFrom ??= cur ? cur.length + 2 : 0;
+          F.freshFrom = freshFrom;
+          S.fresh = { from: freshFrom, at: performance.now() };
+          S.textOpen = false;
+          setText(appendText($("text").value, r.text));
+        }
         const sum = fileSummary(file, r);
         said.push(sum.m); note ||= sum.note;
       } catch (e) {
@@ -1315,6 +1402,7 @@ async function readFiles(list) {
       }
     }
   } finally {
+    clearInterval(F.timer);
     F.busy = false;
     F.abort = null;
     F.msg = said.join(" ");
@@ -1324,7 +1412,8 @@ async function readFiles(list) {
 }
 $("file").addEventListener("change", (e) => { const fs = [...e.target.files]; e.target.value = ""; readFiles(fs); });
 $("filestop").addEventListener("click", () => F.abort?.abort());
-$("fileok").addEventListener("click", () => { F.msg = ""; F.need = null; F.retry = null; renderFile(); });
+$("fileok").addEventListener("click", () => { F.msg = ""; F.need = null; F.retry = null; F.freshFrom = null; renderFile(); });
+$("fileshow").addEventListener("click", showFresh);
 $("fileenable").addEventListener("click", async () => {
   const retry = F.retry;
   Object.assign(F, { busy: true, need: null, retry: null, tone: "", msg: "Downloading picture support for Gemini Nano…" });

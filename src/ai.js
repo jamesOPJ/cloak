@@ -158,11 +158,28 @@ export function enablePictures(onProgress) {
 
 export const ocrStrip = () => cfg("ocr_strip");
 
-/** On-device only. Reads the text in one PNG (base64, no data: prefix). Returns the text Nano wrote. */
-export async function readPicture(base64, prompt = cfg("ocr_prompt")) {
+/** On-device only. Reads the text in one PNG (base64, no data: prefix). Returns the text Nano wrote.
+ *  onText(textSoFar) is called while Nano is still writing, so the panel can show the words as they come. */
+export async function readPicture(base64, prompt = cfg("ocr_prompt"), onText) {
   const t0 = performance.now();
-  const r = await onDevice(() => readerModel().generateContent([{ inlineData: { mimeType: "image/png", data: base64 } }, prompt]));
-  return { text: r.response.text(), ms: Math.round(performance.now() - t0), source: r.response.inferenceSource || "on_device" };
+  const req = [{ inlineData: { mimeType: "image/png", data: base64 } }, prompt || cfg("ocr_prompt")];
+  const text = await onDevice(async () => {
+    if (!onText) return (await readerModel().generateContent(req)).response.text();
+    let all = "";
+    try {
+      const r = await readerModel().generateContentStream(req);
+      for await (const c of r.stream) {
+        const t = c.text();
+        all = all && t.startsWith(all) ? t : all + t; // Chrome sends new words only; older versions sent the whole text so far
+        onText(all);
+      }
+      return all;
+    } catch (e) {
+      if (all) throw e;
+      return (await readerModel().generateContent(req)).response.text(); // streaming not available: one answer at the end
+    }
+  });
+  return { text, ms: Math.round(performance.now() - t0), source: "on_device" };
 }
 
 /** Must be called from a click. Downloads Gemini Nano if needed. */

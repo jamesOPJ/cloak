@@ -323,6 +323,69 @@ body { max-width: 1640px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 .filestatus.note { border-left-color: var(--amber); }
 .filestatus.bad { border-left-color: var(--red); }
 body.dropping #step1 { outline: 2px dashed var(--focus); outline-offset: 6px; border-radius: var(--radius); }
+.filestatus.ok #filemsg::before { content: "✓"; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 8px;
+  border-radius: 50%; background: var(--green); color: var(--card); font-size: 11px; font-weight: 700; animation: pop .35s ease-out; }
+@keyframes pop { 0% { transform: scale(.2); opacity: 0; } 70% { transform: scale(1.2); } 100% { transform: scale(1); opacity: 1; } }
+
+/* reading card: thumbnail with a scan line over the part being read, progress, and the words as they arrive */
+.reading { display: flex; gap: 14px; margin-top: 8px; padding: 12px; background: var(--card); border: 1px solid var(--line);
+  border-left: 3px solid var(--focus); border-radius: var(--radius); animation: arrive-card .25s ease-out; }
+@keyframes arrive-card { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.rthumb { position: relative; flex: 0 0 104px; height: 138px; border-radius: 6px; overflow: hidden; background: #fff;
+  border: 1px solid var(--line); box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
+.rthumb canvas { display: block; width: 100%; }
+.rthumb::after { content: ""; position: absolute; left: 0; right: 0; height: 18%; top: -18%; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--focus) 35%, transparent), transparent);
+  animation: scan 1.6s ease-in-out infinite; }
+.rthumb.banded::after { display: none; }
+@keyframes scan { from { top: -18%; } to { top: 100%; } }
+.rkind { position: absolute; left: 4px; bottom: 4px; z-index: 1; font: 700 9px/1 var(--mono); letter-spacing: .04em; padding: 3px 4px;
+  border-radius: 3px; background: var(--navy); color: var(--navy-ink); }
+.rband { position: absolute; left: 0; right: 0; overflow: hidden; transition: top .3s ease, height .3s ease;
+  background: color-mix(in srgb, var(--focus) 14%, transparent); outline: 2px solid var(--focus); outline-offset: -2px; }
+.rband::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; top: 0; background: var(--focus);
+  box-shadow: 0 0 8px var(--focus); animation: scanband 1.4s ease-in-out infinite alternate; }
+@keyframes scanband { from { top: 0; } to { top: calc(100% - 3px); } }
+.rbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rtitle { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.rtitle b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rtitle .fine { font-variant-numeric: tabular-nums; }
+.rstep { font-size: 13px; }
+.rbar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.rbar > div { height: 100%; width: 0; border-radius: 3px; transition: width .25s linear;
+  background: linear-gradient(90deg, var(--focus), color-mix(in srgb, var(--focus) 60%, var(--card)), var(--focus)); background-size: 200% 100%;
+  animation: shimmer 1.2s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.rlive { min-height: 2.9em; max-height: 2.9em; overflow: hidden; font: 12.5px/1.45 var(--mono); color: var(--muted);
+  white-space: pre-wrap; word-break: break-word; display: flex; flex-direction: column; justify-content: flex-end; }
+.rlive:empty::before { content: "Waiting for the first words…"; font-style: italic; }
+.rlive .caret { display: inline-block; width: 7px; height: 1.1em; margin-left: 1px; vertical-align: text-bottom; background: var(--focus);
+  animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.rfoot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rfoot .fine { margin: 0; }
+
+/* the whole page becomes a drop target while a file is dragged over it */
+.dropzone { position: fixed; inset: 0; z-index: 50; display: none; place-items: center; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(2px); }
+body.dropping .dropzone { display: grid; animation: arrive-card .15s ease-out; }
+.dzbox { display: grid; justify-items: center; gap: 6px; padding: 36px 48px; border: 3px dashed var(--focus); border-radius: 18px;
+  background: var(--card); box-shadow: 0 10px 30px rgb(0 0 0 / .15); text-align: center; }
+.dzbox b { font-size: 18px; } .dzbox span { color: var(--muted); font-size: 13px; }
+.dzicon { width: 46px; height: 54px; border: 3px solid var(--focus); border-radius: 6px; position: relative; margin-bottom: 6px;
+  animation: bob 1s ease-in-out infinite alternate; }
+.dzicon::before { content: ""; position: absolute; left: 8px; right: 8px; top: 12px; height: 3px; background: var(--focus);
+  box-shadow: 0 8px 0 var(--focus), 0 16px 0 var(--focus), 0 24px 0 color-mix(in srgb, var(--focus) 50%, transparent); }
+@keyframes bob { from { transform: translateY(-4px); } to { transform: translateY(4px); } }
+
+/* sentences that just came from a file light up for a moment */
+.crow.fresh > .orig, .crow.fresh > .pv { animation: fresh 2.6s ease-out both; animation-delay: var(--fd, 0s); }
+@keyframes fresh { 0%, 35% { background: color-mix(in srgb, var(--focus) 16%, transparent); } 100% { background: transparent; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .rthumb::after, .rband::after, .rbar > div, .rlive .caret, .dzicon, .reading, .filestatus.ok #filemsg::before, body.dropping .dropzone { animation: none; }
+  .crow.fresh > .orig, .crow.fresh > .pv { animation-duration: .01s; }
+}
 .was { background: transparent; color: inherit; border-bottom: 2px solid var(--navy); border-radius: 0; }
 #rows > .empty, #answer > .empty { padding: 14px; margin: 0; }
 .cols.under { margin-top: 10px; }

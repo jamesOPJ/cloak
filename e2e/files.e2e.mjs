@@ -60,6 +60,24 @@ function fakeNano(names) {
           const found = names.filter((n) => body.includes(n.split(": ")[1]));
           return found.length ? found.join("\n") : "None";
         },
+        // Nano writes a picture's text a few words at a time; the panel shows them as they come
+        promptStreaming: (contents) => {
+          const parts = contents.flatMap((c) => c.content || []);
+          const img = parts.find((p) => p.type === "image");
+          self.__onDevicePrompts.push({ text: parts.filter((p) => p.type === "text").map((p) => p.value).join("\n"), image: !!img, streamed: true });
+          if (img) self.__images.push({ width: img.value.width, height: img.value.height });
+          const answer = img ? (self.__ocrAnswers.shift() ?? "NONE") : "None";
+          const words = answer.match(/\S+\s*/g) || [answer];
+          const each = Math.max(5, self.__ocrDelay / words.length);
+          return new ReadableStream({
+            async pull(ctl) {
+              const w = words.shift();
+              if (w === undefined) return ctl.close();
+              await new Promise((r) => setTimeout(r, each));
+              ctl.enqueue(w);
+            },
+          });
+        },
         destroy() {},
       };
     },
@@ -73,6 +91,10 @@ const pass = (msg) => console.log("ok  ", msg);
 const check = (ok, good, bad) => (ok ? pass(good) : fail(bad));
 try {
   const id = await browser.installExtension(new URL("../dist", import.meta.url).pathname);
+  // installing opens Cloak in its own tab; if that tab appeared after ours, it would push ours into the background
+  // (no animation frames there, so clicks and scrolling stall). Close it first.
+  const auto = await browser.waitForTarget((t) => t.url().endsWith(`${id}/panel.html`), { timeout: 5000 }).catch(() => null);
+  await (await auto?.page())?.close();
   const page = await browser.newPage();
   await page.setViewport({ width: 1100, height: 900 });
   await page.evaluateOnNewDocument(fakeNano, NAMES);
@@ -82,6 +104,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.goto(`chrome-extension://${id}/panel.html`);
+  await page.bringToFront();
   const wait = (fn, arg, timeout = 30000) => page.waitForFunction(fn, { timeout, polling: 200 }, arg);
   await wait(() => !document.getElementById("app").hidden);
   const status = () => page.$eval("#filemsg", (e) => (e.closest("#filestatus").checkVisibility() ? e.textContent : ""));
@@ -142,6 +165,11 @@ try {
   check(imgs.length === 1 && imgs[0].width <= 1536, `the screenshot went to the on-device model as 1 picture (${JSON.stringify(imgs)})`, `pictures given: ${JSON.stringify(imgs)}`);
   const st2 = await status();
   check(/read from Screenshot .*by on-device AI in \d+ s\./.test(st2) && /can misread or skip words/.test(st2), `status: "${st2}"`, `status after screenshot: "${st2}"`);
+  // added below earlier text: the page does not jump, a button takes you to the new rows
+  await page.click("#fileshow");
+  await wait(() => { const r = document.querySelector("#rows .crow.fresh")?.getBoundingClientRect(); return r && r.top >= 0 && r.bottom <= innerHeight; }, null, 5000)
+    .then(() => pass("'Show new text' scrolls to the new rows, which light up"), () => fail("'Show new text' did not bring the new rows into view"));
+  await page.evaluate(() => scrollTo(0, 0));
 
   // 3. a scanned PDF (only a picture), dropped on the page: the page is rendered and read by the on-device model
   await page.evaluate((t) => { self.__ocrAnswers = [t]; self.__images = []; }, textOf(SCAN));
@@ -160,6 +188,41 @@ try {
   check(scanImgs.length === 1, `blank space below the text is skipped: ${scanImgs.length} picture(s) for a page with text only at the top`, `scan pictures: ${JSON.stringify(scanImgs)}`);
   const st3 = await status();
   check(/1 page was a picture, read by on-device AI/.test(st3), `status: "${st3}"`, `status after scan: "${st3}"`);
+  // the same file again, slowly, in the foreground: what the user sees while Nano reads
+  await page.evaluate((t) => { self.__ocrAnswers = [t]; self.__ocrDelay = 4000; }, textOf(SCAN));
+  const lenBefore = (await value()).length;
+  await send("drop", fx(SCAN.file), SCAN.file, "application/pdf");
+  await wait(() => (document.getElementById("rlive").textContent.match(/\S+/g) || []).length >= 3);
+  const card = await page.evaluate(() => ({
+    card: document.getElementById("reading").checkVisibility(),
+    thumb: !!document.querySelector("#rthumb canvas")?.width,
+    band: document.getElementById("rband").checkVisibility(),
+    step: document.getElementById("rstep").textContent,
+    bar: parseFloat(document.getElementById("rbarfill").style.width),
+    live: document.getElementById("rlive").textContent,
+    kind: document.getElementById("rkind").textContent,
+    status: document.getElementById("filestatus").checkVisibility(),
+  }));
+  check(card.card && card.thumb && card.band && card.kind === "PDF" && !card.status,
+    `while reading: a card with a picture of the page and the part being read (${JSON.stringify({ step: card.step, bar: card.bar })})`, `reading card: ${JSON.stringify(card)}`);
+  check(/^On-device AI is reading page 1 of 1/.test(card.step) && card.bar > 0 && card.bar < 100, `step "${card.step}", bar ${card.bar}%`, `step/bar: ${JSON.stringify(card)}`);
+  check(SCAN.pages[0].startsWith(card.live.trim()) && card.live.trim().length < SCAN.pages[0].length,
+    `the words appear while Nano writes them ("${card.live.trim().slice(0, 40)}…")`, `live text: ${JSON.stringify(card.live)}`);
+  await page.screenshot({ path: "/tmp/cloak-reading.png" });
+  await idle();
+  const fresh = await page.evaluate(() => [...document.querySelectorAll("#rows .crow.fresh .orig")].map((e) => Number(e.dataset.start)));
+  check(fresh.length > 0 && fresh.every((st) => st >= lenBefore), `after reading, the ${fresh.length} new rows light up (and only those)`, `fresh rows: ${JSON.stringify(fresh)} (new text from ${lenBefore})`);
+  await page.$eval("#text", (e, n) => { e.value = e.value.slice(0, n); e.dispatchEvent(new Event("input")); }, lenBefore);
+  await page.evaluate(() => { self.__ocrDelay = 300; });
+  // dragging a file over the page shows the drop overlay; leaving hides it
+  const over = await page.evaluate(() => {
+    const dt = new DataTransfer(); dt.items.add(new File(["x"], "a.pdf", { type: "application/pdf" }));
+    document.getElementById("rows").dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    const shown = document.getElementById("dropzone").checkVisibility();
+    document.dispatchEvent(new DragEvent("dragleave", { dataTransfer: dt, bubbles: true, relatedTarget: null }));
+    return { shown, after: document.getElementById("dropzone").checkVisibility() };
+  });
+  check(over.shown && !over.after, "dragging a file over the page shows the big drop area, leaving hides it", `drop area: ${JSON.stringify(over)}`);
 
   // 4. picture support not downloaded yet: a button, then the same file is read after the download
   await page.evaluate((t) => { self.__pictureState = "downloadable"; self.__ocrAnswers = [t]; }, "Hello from a second screenshot.");
@@ -187,7 +250,8 @@ try {
   const st6 = await status();
   check(/Cloak reads PDFs and pictures/.test(st6) && (await value()) === before, `other files: "${st6}"`, `other file: "${st6}"`);
   await page.click("#fileok");
-  check(!(await page.$eval("#filestatus", (e) => e.checkVisibility())), "OK closes the message", "message still shown after OK");
+  check(!(await page.$eval("#filestatus", (e) => e.checkVisibility())), "OK closes the message",
+    `message still shown after OK: ${await page.evaluate(() => { const b = document.getElementById("fileok").getBoundingClientRect(); const at = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return JSON.stringify({ msg: document.getElementById("filemsg").textContent.slice(0, 60), at: at?.id || at?.className, b: [b.x, b.y, b.width] }); })}`);
 
   // 7. ask the real cloud model; nothing from the files may be in any request
   await page.$eval("#text", (e) => { e.value = e.value.replace(/\n\nHello from a second screenshot\.(\n\nPartial text kept\.)?$/, ""); e.dispatchEvent(new Event("input")); });

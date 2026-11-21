@@ -23,6 +23,9 @@
   </div>
 </section>
 
+<div id="dropzone" class="dropzone" aria-hidden="true"><div class="dzbox"><div class="dzicon"></div>
+  <b>Drop it to read it on this computer</b><span>PDF, PNG, JPEG or WebP. The file is never sent.</span></div></div>
+
 <div id="app" hidden inert>
 
 <main>
@@ -40,9 +43,20 @@
         accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"></label>
       <span class="fine">or drop it on this page · read on this computer, the file itself is never sent</span>
     </div>
+    <!-- while a file is read: a small picture of it, the part being read right now, and the words as they come -->
+    <div id="reading" class="reading" hidden>
+      <div class="rthumb" id="rthumb" aria-hidden="true"><span class="rkind" id="rkind"></span><div class="rband" id="rband" hidden></div></div>
+      <div class="rbody">
+        <div class="rtitle"><b id="rname"></b><span id="rtime" class="fine"></span></div>
+        <div id="rstep" class="rstep" role="status" aria-live="polite"></div>
+        <div class="rbar" aria-hidden="true"><div id="rbarfill"></div></div>
+        <div id="rlive" class="rlive" aria-hidden="true"></div>
+        <div class="rfoot"><span class="fine">Read on this computer. The file is never sent.</span><button id="filestop" class="ghost small" hidden>Stop</button></div>
+      </div>
+    </div>
     <div id="filestatus" class="filestatus" role="status" aria-live="polite" hidden>
       <span id="filemsg"></span>
-      <span class="tbbtns"><button id="fileenable" class="primary small" hidden>Turn on picture reading</button><button id="filestop" class="ghost small" hidden>Stop</button><button id="fileok" class="ghost small" hidden>OK</button></span>
+      <span class="tbbtns"><button id="fileenable" class="primary small" hidden>Turn on picture reading</button><button id="fileshow" class="ghost small" hidden>Show new text</button><button id="fileok" class="ghost small" hidden>OK</button></span>
     </div>
   </section>
 
