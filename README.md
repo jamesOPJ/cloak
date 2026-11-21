@@ -52,7 +52,8 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
   companies or projects from Excel or CSV; every entry gets its own placeholder; optional stable code names such as
   `Employee-017`).
 - **Rule pack**: API keys of many vendors, JWTs, private keys, connection strings, internal hosts and IPs,
-  usernames in paths, IBAN/SWIFT/routing numbers, tax IDs and national IDs of many countries.
+  usernames in paths, IBAN/SWIFT/routing numbers, tax IDs and national IDs of many countries, and phone numbers
+  and amounts written the way each country writes them (030 12345678, 0912-345-678, 1.250,00 €, CHF 1'250.00, ₹5,00,000).
 - **Conversation**: your first message shows exactly what was sent; answers are restored on your computer, with
   "Show changes" and "As sent"; follow-ups are masked too, the cloud gets the whole conversation (placeholders only),
   and a value keeps the same placeholder for the whole conversation.
@@ -113,7 +114,7 @@ node build.mjs --zip    # also cloak.zip
 ## Tests
 
 ```
-npm test                # 73 unit tests: rules, masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
+npm test                # 118 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
 node e2e/privacy.e2e.mjs [--dark] [--narrow] [--download] [--no-fake]
 node e2e/files.e2e.mjs  # PDFs, screenshots, scanned pages (fictional files in test/fixtures)
 ```

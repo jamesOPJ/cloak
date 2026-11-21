@@ -26,21 +26,38 @@ const ID_WORDS = "National ID(?: No| Number)?|ID (?:No|Number|Card)|Passport(?: 
   "Order (?:No|Number)|Contract (?:No|Number)|Tax ID|VAT (?:No|Number)|License (?:No|Number)|Username|User ?name|User ID|Login|" +
   "Driver['’]?s? Licen[cs]e(?: No| Number)?|Driving Licen[cs]e(?: No| Number)?|DL (?:No|Number)|" +
   "(?:Vehicle |License |Licence |Registration |Number )?Plates?(?: No| Number)?|(?:Vehicle )?Registration (?:No|Number)|VIN";
-const CUR = "USD|EUR|GBP|JPY|CHF|CAD|AUD|NZD|HKD|SGD|CNY|RMB|TWD|NTD|INR|KRW|SEK|NOK|DKK";
+const CUR = "USD|EUR|GBP|JPY|CHF|CAD|AUD|NZD|HKD|SGD|CNY|RMB|TWD|NTD|INR|KRW|SEK|NOK|DKK|BRL|MXN|ZAR|PLN|CZK|HUF|THB|IDR|MYR|ILS|AED|SAR";
+// An amount as people write it in different countries: 4,200.50 / 1.250,00 / 1 250,00 / 1'250.00 / 5,00,000 (India)
+const AMOUNT = "\\d+(?:,\\d{2,3}|[.'’]\\d{3}|[\\u00a0\\u202f ]\\d{3})*(?:[.,]\\d{1,2})?(?!\\d)";
+const SCALE = "(?:\\s?(?:million|billion|thousand|mn|bn|k|K|m|M|B)\\b)?";
+const digitsBetween = (lo, hi) => (v) => { const n = v.replace(/\D/g, "").length; return n >= lo && n <= hi; };
 const RULES = [
   ["EMAIL", /(?<![\w.+-])(?<!:\/\/[^\s/:@]{1,64}:)[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}\b/g], // not "deploy@10.12.4.27" (a login, handled below)
   ["PHONE", /(?:\+?\d{1,2}[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g],
-  // international numbers always start with "+": +886 938-271-604, +44 20 7946 0958
-  ["PHONE", /\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s.-]\d{2,4}){1,4}\b/g],
+  // international numbers always start with "+": +886 938-271-604, +44 20 7946 0958, +49 30 12345678, +91 98765 43210
+  ["PHONE", /\+\d{1,3}(?:[\s.-]?\(\d{1,4}\))?(?:[\s.-]?\d{1,8}){1,6}(?![\dA-Za-z])/g, digitsBetween(8, 15)],
+  // national numbers start with a 0 almost everywhere outside North America: 020 7946 0958 (UK), 030 12345678 (DE),
+  // 01 23 45 67 89 (FR), 03-1234-5678 (JP), 0912-345-678 (TW), 0412 345 678 (AU), 010-1234-5678 (KR).
+  // Not inside dates or versions (01.02.2024 has 8 digits; 0.12.3 has no digit after the 0).
+  ["PHONE", /(?<![\w.,/:-])(?:0\d{1,4}(?:[\s.-]\d{2,8}){1,4}|0[1-9]\d{7,10})(?![\w.,/:-]?\d)(?![A-Za-z])/g, digitsBetween(9, 12)], // not a commit hash
+  ["PHONE", /(?<![\w(])\(0?\d{1,4}\)\s?\d{3,5}[\s.-]?\d{4}(?!\d)/g],                    // (02) 2345-6789, (11) 91234-5678
+  ["PHONE", /(?<![\w.,-])1[3-9]\d(?:[\s-]?\d{4}){2}(?![\w-]?\d)(?![A-Za-z])/g],                          // China mobile 138 0013 8000
+  ["PHONE", /(?<![\w.,-])[6-9]\d{4}[\s-]\d{5}(?![\w-]?\d)(?![A-Za-z])/g],                               // India mobile 98765 43210
   ["PHONE", new RegExp(LABEL("Mobile|Mob|Phone|Tel|Telephone|Cell|Fax|Ext|Extension") + "\\+?\\d(?:[\\d().-]|\\s(?=[\\d(]))*\\d" + ")", "gi")],
-  ["MONEY", /[$€£¥₹]\s?\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:million|billion|thousand|mn|bn|k|K|m|M|B)\b)?|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|EUR|GBP|JPY|CHF|TWD|NTD|HKD|SGD|CNY|INR)\b/g],
-  ["MONEY", new RegExp(`\\b(?:${CUR})\\s?\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?(?:\\s?(?:million|billion|thousand|mn|bn|k|K|m|M|B)\\b)?`, "g")], // "EUR 48,200"
+  // amounts: symbol or code before ($4,200.50, NT$12,000, R$ 1.234,56, €1.250,00, ₩50,000, CHF 1'250.00, EUR 48,200)
+  // or after (1.250,00 €, 500 kr, 3,000円, 12 500 SEK)
+  ["MONEY", new RegExp(`(?:\\b[A-Z]{1,3})?\\$\\s?${AMOUNT}${SCALE}|[€£¥₹₩₺₽₱฿₫₪₦]\\s?${AMOUNT}${SCALE}`, "g")],
+  ["MONEY", new RegExp(`\\b(?:${CUR})\\s?${AMOUNT}${SCALE}`, "g")],
+  ["MONEY", new RegExp(`(?<![\\d.,'’])${AMOUNT}${SCALE}\\s?(?:[€£¥₹₩₺₽₱฿₫₪₦円元]|(?:kr|zł|Kč|${CUR})\\b)`, "g")],
   // ---- national and tax IDs (before ACCOUNT so a 12-digit Aadhaar is called an ID) ----
   ["ID", /\b(?!000|666)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g],                     // US SSN / ITIN
   ["ID", /\b\d{2}-\d{7}\b/g],                                                    // US EIN
   ["ID", /\b[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D]\b/g],                          // UK National Insurance
   ["ID", /\b[A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z]\b/g],                            // India PAN
   ["ID", /\b[A-Z][1289]\d{8}\b/g],                                                // Taiwan national ID / ARC
+  ["ID", /\b\d{17}[\dX]\b/g],                                                     // China resident ID (may end in X)
+  ["ID", /\b[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z]\b/g],                    // Italy codice fiscale
+  ["ID", /\b[12][\s.]?\d{2}[\s.]?(?:0[1-9]|1[0-2]|[2-9]\d)[\s.]?(?:\d{2}|2[AB])[\s.]?\d{3}[\s.]?\d{3}[\s.]?\d{2}\b/g], // France NIR
   ["ID", /\b[STFGM]\d{7}[A-Z]\b/g],                                               // Singapore NRIC / FIN
   ["ID", /\b[A-Z]{1,2}\d{6}\s?\([0-9A]\)/g],                                      // Hong Kong ID
   ["ID", /\b\d{6}-[1-4]\d{6}\b/g],                                                // Korea RRN
@@ -70,7 +87,7 @@ const RULES = [
   ["ID", /\b(?:MRN|SSN|ID|No\.|number|#)(?![A-Za-z])\s{0,3}:?\s{0,3}(?<v>[A-Z0-9][A-Z0-9-]{3,})\b/g],
   ["ID", new RegExp(LABEL_SEP(ID_WORDS) + "[A-Za-z0-9][\\w.@-]*[A-Za-z0-9]" + ")", "gi")],
   ["ID", new RegExp(LABEL(ID_WORDS) + "(?=[\\w.@-]*\\d)[A-Za-z0-9][\\w.@-]{2,}[A-Za-z0-9]" + ")", "gi")], // no separator: needs a digit
-  ["ADDRESS", /\b\d{1,5}\s+(?:[A-Z][a-z]+\s){1,3}(?:Ave|Avenue|St|Street|Rd|Road|Blvd|Lane|Ln|Dr|Drive|Way|Court|Ct)\b\.?(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)*)?(?:,\s*[A-Z]{2}\s+\d{5})?/g],
+  ["ADDRESS", /\b\d{1,5}\s+(?:[A-Z][a-z]+\s){1,3}(?:Ave|Avenue|St|Street|Rd|Road|Blvd|Lane|Ln|Dr|Drive|Way|Court|Ct)\b\.?(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)*)?(?:,\s*[A-Z]{2}\s+\d{5})?(?:,?\s+[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b)?/g], // + UK postcode
   ["DOB", new RegExp(LABEL("DOB|D\\.O\\.B|Date of Birth|Birth ?Date|Birthday|Born(?: on)?") +
     `(?:${MONTH}\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+${MONTH}\\s+\\d{4}|\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})` + ")", "gi")],
   // ---- developer secrets in their vendor formats: caught anywhere, no label needed ----
