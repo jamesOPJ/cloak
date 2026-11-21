@@ -9,6 +9,7 @@ import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode } from "fireb
 import { getRemoteConfig, fetchAndActivate, getValue } from "firebase/remote-config";
 
 const EN = [{ type: "text", languages: ["en"] }];
+const EN_IMAGE = [...EN, { type: "image" }];
 
 export const DEFAULTS = {
   // Plain lines, not JSON: 6x faster on a real Mac with the same accuracy. The parser also accepts the
@@ -37,11 +38,20 @@ export const DEFAULTS = {
     "Whenever you refer to one, write the placeholder exactly as given, including the square brackets and number. " +
     "Never replace a placeholder with an invented name, number or address. Do not mention that placeholders exist. " +
     "Unless the user asks you to summarize, shorten or reply, keep every fact, number and placeholder from the text in your answer.",
+  // Pictures and scanned PDF pages: read by Gemini Nano on this computer, one strip of the page at a time.
+  ocr_prompt:
+    "Copy all the text in this image exactly as written, from top to bottom.\n" +
+    "Keep every name, number, email address and punctuation mark exactly as it appears.\n" +
+    "Write each paragraph on one line. Keep short lines such as addresses, list items, table rows and signatures on their own lines.\n" +
+    "Do not translate, summarize, correct or add anything. If the image has no text, write NONE.\n" +
+    "Output only the text.",
+  // How a picture is cut before Nano reads it: "whole" or the height of each strip as a share of its width.
+  ocr_strip: "0.75",
   cloud_model: "gemini-3.5-flash-lite",
   chunk_chars: "1800",
 };
 
-let app, ai, rc, local, cloud, cloudKey;
+let app, ai, rc, local, reader, cloud, cloudKey;
 let rcStatus = "defaults";
 
 export function init() {
@@ -86,6 +96,19 @@ function localModel() {
   return local;
 }
 
+// A second on-device model that also accepts pictures. Same rule: ONLY_ON_DEVICE, never the cloud,
+// so a picture of a letter can only ever be read on this computer.
+function readerModel() {
+  init();
+  if (!reader) {
+    reader = getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_ON_DEVICE,
+      onDeviceParams: { createOptions: { expectedInputs: EN_IMAGE, expectedOutputs: EN } },
+    });
+  }
+  return reader;
+}
+
 function cloudModel() {
   init();
   const key = cfg("cloud_model") + "|" + cfg("cloud_system");
@@ -116,6 +139,30 @@ export async function deviceStatus() {
   } catch {
     return "unavailable";
   }
+}
+
+/** Same as deviceStatus, for reading pictures (Chrome may need an extra download for image input). */
+export async function pictureStatus() {
+  if (!self.LanguageModel) return "unsupported";
+  try {
+    return await self.LanguageModel.availability({ expectedInputs: EN_IMAGE, expectedOutputs: EN });
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** Must be called from a click. Downloads what Chrome needs to read pictures, if anything. */
+export function enablePictures(onProgress) {
+  return readerModel().initializeDeviceModel(onProgress);
+}
+
+export const ocrStrip = () => cfg("ocr_strip");
+
+/** On-device only. Reads the text in one PNG (base64, no data: prefix). Returns the text Nano wrote. */
+export async function readPicture(base64, prompt = cfg("ocr_prompt")) {
+  const t0 = performance.now();
+  const r = await onDevice(() => readerModel().generateContent([{ inlineData: { mimeType: "image/png", data: base64 } }, prompt]));
+  return { text: r.response.text(), ms: Math.round(performance.now() - t0), source: r.response.inferenceSource || "on_device" };
 }
 
 /** Must be called from a click. Downloads Gemini Nano if needed. */

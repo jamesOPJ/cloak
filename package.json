@@ -5,13 +5,15 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "build": "node build.mjs",
-    "e2e": "node e2e/privacy.e2e.mjs"
+    "e2e": "node e2e/privacy.e2e.mjs && node e2e/files.e2e.mjs",
+    "fixtures": "node e2e/make-fixtures.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "Apache-2.0",
   "dependencies": {
-    "firebase": "^13.3.0"
+    "firebase": "^13.3.0",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

@@ -314,6 +314,15 @@ body { max-width: 1640px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
   border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; }
 .textbar .fine { margin: 0; }
 .tbbtns { display: flex; gap: 8px; }
+.filerow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.filerow .fine { margin: 0; }
+.filebtn:has(input:disabled) { opacity: .5; cursor: default; }
+.filestatus { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px;
+  border: 1px solid var(--line); border-left: 3px solid var(--focus); border-radius: var(--radius); padding: 8px 12px; background: var(--card); font-size: 13px; }
+.filestatus.ok { border-left-color: var(--green); }
+.filestatus.note { border-left-color: var(--amber); }
+.filestatus.bad { border-left-color: var(--red); }
+body.dropping #step1 { outline: 2px dashed var(--focus); outline-offset: 6px; border-radius: var(--radius); }
 .was { background: transparent; color: inherit; border-bottom: 2px solid var(--navy); border-radius: 0; }
 #rows > .empty, #answer > .empty { padding: 14px; margin: 0; }
 .cols.under { margin-top: 10px; }

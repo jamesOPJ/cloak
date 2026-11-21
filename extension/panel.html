@@ -26,13 +26,23 @@
 <div id="app" hidden inert>
 
 <main>
-  <section class="step">
-    <label for="text" class="label"><b>1</b> Your text <span class="fine">paste here · stays on this computer</span></label>
-    <textarea id="text" placeholder="Paste an email, note or ticket."></textarea>
+  <section class="step" id="step1">
+    <label for="text" class="label"><b>1</b> Your text <span class="fine">paste it, or open a PDF or picture · stays on this computer</span></label>
+    <textarea id="text" placeholder="Paste an email, note or ticket. You can also drop a PDF or a picture here, or paste a screenshot."></textarea>
     <!-- once there is text, step 1 folds into this bar: the text is edited right in the comparison below -->
     <div id="textbar" class="textbar" hidden>
       <span id="textinfo" class="fine"></span>
       <span class="tbbtns"><button id="editall" class="ghost small">Edit as one block</button><button id="cleartext" class="ghost small">Clear and paste new text</button></span>
+    </div>
+    <!-- PDFs and pictures: read on this computer (pdf.js for text, Gemini Nano for pictures); the file is never sent -->
+    <div class="filerow">
+      <label class="filebtn" id="filepick">Open a PDF or picture<input type="file" id="file" multiple hidden
+        accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"></label>
+      <span class="fine">or drop it on this page · read on this computer, the file itself is never sent</span>
+    </div>
+    <div id="filestatus" class="filestatus" role="status" aria-live="polite" hidden>
+      <span id="filemsg"></span>
+      <span class="tbbtns"><button id="fileenable" class="primary small" hidden>Turn on picture reading</button><button id="filestop" class="ghost small" hidden>Stop</button><button id="fileok" class="ghost small" hidden>OK</button></span>
     </div>
   </section>
 

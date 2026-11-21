@@ -24,7 +24,8 @@ const ID_WORDS = "National ID(?: No| Number)?|ID (?:No|Number|Card)|Passport(?: 
   "Employee ID|Staff ID|Member(?:ship)? (?:No|ID|Number)|Policy (?:No|Number)|Account (?:No|Number)|Acct(?: No)?|" +
   "(?:Medical )?Record (?:No|Number)|MRN|Ref(?:erence)? (?:No|Number)|Case (?:No|Number)|Invoice (?:No|Number)|" +
   "Order (?:No|Number)|Contract (?:No|Number)|Tax ID|VAT (?:No|Number)|License (?:No|Number)|Username|User ?name|User ID|Login|" +
-  "Driver['’]?s? Licen[cs]e(?: No| Number)?|Driving Licen[cs]e(?: No| Number)?|DL (?:No|Number)";
+  "Driver['’]?s? Licen[cs]e(?: No| Number)?|Driving Licen[cs]e(?: No| Number)?|DL (?:No|Number)|" +
+  "(?:Vehicle |License |Licence |Registration |Number )?Plates?(?: No| Number)?|(?:Vehicle )?Registration (?:No|Number)|VIN";
 const CUR = "USD|EUR|GBP|JPY|CHF|CAD|AUD|NZD|HKD|SGD|CNY|RMB|TWD|NTD|INR|KRW|SEK|NOK|DKK";
 const RULES = [
   ["EMAIL", /(?<![\w.+-])(?<!:\/\/[^\s/:@]{1,64}:)[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}\b/g], // not "deploy@10.12.4.27" (a login, handled below)

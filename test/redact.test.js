@@ -587,3 +587,9 @@ test("topics: word lists flag every health, legal and deal phrase (the model nam
   // found by scanning licenses, the Python standard library and READMEs
   assert.deepEqual(topicRuleSpans("Subject to the conditions stated herein. Set a conditional breakpoint. An undocumented API. class Action(Base):").map((x) => x.text), []);
 });
+
+test("vehicle plates and VINs after their label are hidden; the word 'plate' alone is not a label", () => {
+  const text = "Vehicle plate: 8KTR442. License plate 7XYZ019, VIN 1HGCM82633A004352. A plate of food costs $12.";
+  const ids = [...new Set(ruleSpans(text).filter((x) => x.type === "ID").map((x) => x.text))]; // two rules may find the same value
+  assert.deepEqual(ids, ["8KTR442", "7XYZ019", "1HGCM82633A004352"]);
+});

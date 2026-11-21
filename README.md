@@ -20,22 +20,27 @@ The split between on-device and cloud is the privacy boundary, not a fallback:
 
 | Step | Where | Firebase AI Logic | What it sees |
 |---|---|---|---|
+| Read pictures and scanned PDF pages into text | **On device** — Gemini Nano (image input) | `ONLY_ON_DEVICE` | the picture |
 | Find names, companies, addresses | **On device** — Gemini Nano in Chrome | `InferenceMode.ONLY_ON_DEVICE` (never falls back to the cloud) | your original text |
 | Flag sensitive topics (health, legal, unannounced deals, personal beliefs) | **On device** | `ONLY_ON_DEVICE` | your original text |
 | Answer, rewrite, summarize, keep chatting | **Cloud** — Gemini | `InferenceMode.ONLY_IN_CLOUD` | placeholders only |
 | Put the real values back | **On device** (plain code) | — | — |
 
-- **Remote Config** holds the on-device prompts (`names_prompt`, `topics_prompt`), the cloud system instruction
+- **Remote Config** holds the on-device prompts (`names_prompt`, `topics_prompt`, `ocr_prompt`), the cloud system instruction
   (`cloud_system`) and the cloud model (`cloud_model`), so they can be tuned without shipping a new build.
 - **App Check** protects the cloud calls (debug provider for this submission, as allowed by the rules).
 - If this computer cannot run Gemini Nano, Cloak stays locked and sends nothing: there is no "half-protected" mode.
   Gemini Nano is only downloaded after the user agrees (size, time and disk space are shown first).
 
 Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact.js) (rules, masking, restoring),
-[`src/panel.js`](src/panel.js) (the app).
+[`src/fileread.js`](src/fileread.js) (PDFs and pictures), [`src/panel.js`](src/panel.js) (the app).
 
 ## Features
 
+- **Open a PDF or a picture** (button, drag and drop, or paste a screenshot): PDFs with text are read by
+  [pdf.js](https://mozilla.github.io/pdf.js/), shipped inside the extension, with no network at all; pictures and
+  scanned pages are read by Gemini Nano on this computer. The file itself is never sent: its text goes through the
+  same hiding as pasted text, and text read from pictures is marked for checking against the file.
 - **Side-by-side check, sentence by sentence**: your text on the left, exactly what the cloud will receive on the
   right. Click any sentence on the left to edit it in place.
 - **Hidden items panel**: everything hidden, grouped by kind, with search and sort; a "To check" list of possible
@@ -106,8 +111,9 @@ node build.mjs --zip    # also cloak.zip
 ## Tests
 
 ```
-npm test                # 62 unit tests: rules, masking, restoring, lists, topics, diffs, speed on hostile input
+npm test                # 73 unit tests: rules, masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
 node e2e/privacy.e2e.mjs [--dark] [--narrow] [--download] [--no-fake]
+node e2e/files.e2e.mjs  # PDFs, screenshots, scanned pages (fictional files in test/fixtures)
 ```
 
 The end-to-end test drives the real extension in Chrome (with a stand-in for Gemini Nano), records **every network
@@ -120,6 +126,9 @@ protection was also checked the other way round: break it on purpose, and a test
   parts are marked in red and must be hidden by hand or confirmed before sending.
 - Cloak hides what it finds; it cannot know your private project names or nicknames unless you add them to
   Your rules or Lists.
+- Text read from pictures can contain misread or skipped words (Gemini Nano is a small model). Cloak never sends
+  the picture, so a misread word can only make the text less accurate, not leak the picture. PDFs: up to 300 pages,
+  and up to 20 scanned pages per file; password-protected PDFs must be copied and pasted.
 
 ## License
 

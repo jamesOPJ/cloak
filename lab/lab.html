@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cloak picture test</title>
+<style>
+  body { font: 14px -apple-system, system-ui, sans-serif; margin: 24px auto; max-width: 980px; padding: 0 16px; color: #1b2233; background: #f7f7f4; }
+  h1 { font-size: 20px; } .fine { color: #5d6576; font-size: 12.5px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #c9ccd4; background: #fff; cursor: pointer; }
+  button.primary { background: #1e2a47; color: #fff; border-color: #1e2a47; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { margin: 12px 0; padding: 10px 12px; background: #fff; border: 1px solid #e2e4e9; border-left: 3px solid #3b5bdb; border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; background: #fff; margin: 12px 0; }
+  th, td { border: 1px solid #e2e4e9; padding: 6px 8px; text-align: left; vertical-align: top; font-size: 13px; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  details { margin: 6px 0; } pre { white-space: pre-wrap; background: #fff; border: 1px solid #e2e4e9; padding: 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Cloak picture test <span class="fine">(test build only, not part of Cloak)</span></h1>
+<p>Reads 3 fictional documents with Gemini Nano on this computer, 3 ways each, and scores the result against the real text.
+  Nothing is sent anywhere. It takes a few minutes; you can press Stop and still copy what finished.</p>
+<p><button id="run" class="primary">Run the picture test</button> <button id="stop" disabled>Stop</button>
+  <button id="enable" hidden>Turn on picture reading</button> <button id="copy" disabled>Copy results</button></p>
+<div id="status">Checking this computer…</div>
+<table><thead><tr><th>#</th><th>Document</th><th>How</th><th>Parts</th><th>Seconds</th><th>Private values found</th><th>Words found</th><th>Made-up words</th></tr></thead>
+  <tbody id="rows"></tbody></table>
+<div id="outs"></div>
+<script type="module" src="lab.js"></script>
+</body>
+</html>

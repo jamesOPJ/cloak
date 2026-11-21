@@ -1,4 +1,6 @@
 import * as AI from "./ai.js";
+import { readFile, FileReadError } from "./fileread.js";
+import { appendText, fileKind } from "./filetext.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
@@ -1250,6 +1252,119 @@ $("text").addEventListener("focus", () => { S.textOpen = true; });
 $("text").addEventListener("blur", () => { if (S.text.trim()) { S.textOpen = false; renderTextStep(); } });
 $("editall").addEventListener("click", () => { S.textOpen = true; renderTextStep(); autosize(); $("text").focus(); });
 $("cleartext").addEventListener("click", () => { S.textOpen = true; setText(""); $("text").focus(); });
+
+// ---------- step 1: PDFs and pictures become text on this computer ----------
+// Text is ADDED after what is already there (several screenshots, or a PDF plus a note), never replaced.
+const F = { busy: false, msg: "", tone: "", need: null, retry: null, abort: null, t0: 0, partT0: 0, partMs: [] };
+const secs = (ms) => `${Math.max(1, Math.round(ms / 1000))} s`;
+const pages = (n) => plural(n, "page", "pages");
+function renderFile() {
+  $("filestatus").hidden = !F.msg;
+  $("filestatus").className = "filestatus" + (F.tone ? " " + F.tone : "");
+  $("filemsg").textContent = F.msg;
+  $("filestop").hidden = !F.busy;
+  $("fileenable").hidden = F.busy || F.need !== "download";
+  $("fileok").hidden = F.busy || !F.msg;
+  $("file").disabled = F.busy;
+}
+function fileProgress(file, p) {
+  if (p.step === "pdf") return `Reading ${file.name}: page ${p.page} of ${p.pages}…`;
+  // pictures: Nano takes several seconds per strip, so say how far along it is and roughly how long is left
+  const now = performance.now();
+  if (p.strip > 0) F.partMs.push(now - F.partT0);
+  F.partT0 = now;
+  const avg = F.partMs.length ? F.partMs.reduce((a, b) => a + b, 0) / F.partMs.length : 0;
+  const where = p.page ? ` (page ${p.page} of ${p.pages} is a picture)` : "";
+  const left = avg ? ` · about ${secs(avg * (p.strips - p.strip))} left` : " · a few seconds per part";
+  return `Reading ${file.name} with on-device AI${where}: part ${p.strip + 1} of ${p.strips}${left}`;
+}
+function fileSummary(file, r) {
+  const n = r.text.length.toLocaleString("en-US");
+  let m;
+  if (!r.text) m = `No text found in ${file.name}.`;
+  else if (r.kind === "picture") m = `Added ${n} characters read from ${file.name} by on-device AI in ${secs(r.ms)}.`;
+  else m = `Added ${n} characters from ${file.name} (${pages(r.pages)}).`;
+  if (r.scannedPages && r.kind === "pdf") m += ` ${plural(r.scannedPages, "page was a picture", "pages were pictures")}, read by on-device AI.`;
+  if (r.scannedPages && r.text) m += " Compare the text read from pictures with your file: it can misread or skip words. Click a sentence below to fix it.";
+  if (r.skippedPages.length) m += ` Not read: ${pages(r.skippedPages.length)} (${r.skippedPages.length > 3 ? `${r.skippedPages[0]}–${r.skippedPages.at(-1)}` : r.skippedPages.join(", ")}); Cloak reads up to 20 picture pages and 300 pages per file.`;
+  if (r.stopped) m += " Stopped: kept what was read so far.";
+  return { m, note: !!(r.scannedPages || r.skippedPages.length || r.stopped || !r.text) };
+}
+async function readFiles(list) {
+  const files = [...list].filter(Boolean);
+  if (!files.length || F.busy) return;
+  Object.assign(F, { busy: true, need: null, retry: null, tone: "", abort: new AbortController(), t0: performance.now() });
+  const said = [];
+  let note = false;
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (F.abort.signal.aborted) break;
+      F.partMs = []; F.partT0 = performance.now();
+      F.msg = `Opening ${file.name}…`; renderFile();
+      try {
+        const r = await readFile(file, { signal: F.abort.signal, onProgress: (p) => { F.msg = fileProgress(file, p); renderFile(); } });
+        if (r.text) { S.textOpen = false; setText(appendText($("text").value, r.text)); }
+        const sum = fileSummary(file, r);
+        said.push(sum.m); note ||= sum.note;
+      } catch (e) {
+        if (!(e instanceof FileReadError)) console.error(e);
+        said.push(e instanceof FileReadError ? e.message : `Cloak could not read ${file.name}: ${e?.message || e}`);
+        F.tone = "bad";
+        if (e?.code === "download") { F.need = "download"; F.retry = files.slice(i); break; }
+      }
+    }
+  } finally {
+    F.busy = false;
+    F.abort = null;
+    F.msg = said.join(" ");
+    F.tone ||= note ? "note" : "ok";
+    renderFile();
+  }
+}
+$("file").addEventListener("change", (e) => { const fs = [...e.target.files]; e.target.value = ""; readFiles(fs); });
+$("filestop").addEventListener("click", () => F.abort?.abort());
+$("fileok").addEventListener("click", () => { F.msg = ""; F.need = null; F.retry = null; renderFile(); });
+$("fileenable").addEventListener("click", async () => {
+  const retry = F.retry;
+  Object.assign(F, { busy: true, need: null, retry: null, tone: "", msg: "Downloading picture support for Gemini Nano…" });
+  renderFile();
+  try {
+    await AI.enablePictures((p) => { F.msg = `Downloading picture support for Gemini Nano… ${Math.round(p * 100)}%`; renderFile(); });
+  } catch (e) {
+    Object.assign(F, { busy: false, tone: "bad", need: "download", retry, msg: `The download did not finish: ${e?.message || e}. You can try again.` });
+    renderFile();
+    return;
+  }
+  F.busy = false;
+  if (retry?.length) readFiles(retry);
+  else { F.msg = "Picture reading is ready."; F.tone = "ok"; renderFile(); }
+});
+// Drop anywhere on the page (dropping outside a drop target would otherwise make Chrome open the file instead of Cloak).
+const dragHasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+addEventListener("dragover", (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  const ok = !$("app").hidden && !F.busy;
+  e.dataTransfer.dropEffect = ok ? "copy" : "none";
+  document.body.classList.toggle("dropping", ok);
+});
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+addEventListener("drop", (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  document.body.classList.remove("dropping");
+  if (!$("app").hidden) readFiles(e.dataTransfer.files);
+});
+// Paste a screenshot (or a copied PDF/picture file) into step 1 or anywhere outside the other boxes.
+addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files || [])].filter((f) => fileKind(f.name, f.type));
+  if (!files.length || $("app").hidden) return;
+  const t = e.target;
+  if (t !== $("text") && t?.closest?.("input, textarea, select, [contenteditable]")) return;
+  e.preventDefault();
+  readFiles(files);
+});
 $("revise").addEventListener("input", () => onInputChange("revise"));
 const sendReply = async () => {
   if ($("revisebtn").disabled) return;

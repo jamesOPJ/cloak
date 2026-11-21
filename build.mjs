@@ -2,7 +2,7 @@
 // Firebase web config and the App Check debug token are read from .env (or the environment)
 // and injected at build time; they are never committed to the repository.
 import { build } from "esbuild";
-import { readFileSync, existsSync, rmSync, mkdirSync, cpSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, rmSync, mkdirSync, cpSync, writeFileSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
 const env = { ...process.env };
@@ -27,6 +27,14 @@ const firebaseConfig = {
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist");
 cpSync("extension", "dist", { recursive: true });
+// pdf.js (Mozilla, Apache-2.0) ships inside the extension, so PDFs are read with no network at all.
+// Scripting (quickjs) is left out: Cloak only takes the text out of a PDF and never runs anything in it.
+const PJ = "node_modules/pdfjs-dist";
+mkdirSync("dist/pdfjs/wasm", { recursive: true });
+// the "legacy" build carries its own polyfills: the modern one needs JavaScript newer than Chrome 139 (Cloak's minimum)
+for (const f of ["legacy/build/pdf.min.mjs", "legacy/build/pdf.worker.min.mjs", "LICENSE"]) cpSync(`${PJ}/${f}`, `dist/pdfjs/${f.split("/").pop()}`);
+for (const d of ["cmaps", "standard_fonts", "iccs"]) cpSync(`${PJ}/${d}`, `dist/pdfjs/${d}`, { recursive: true });
+for (const f of readdirSync(`${PJ}/wasm`)) if (!/quickjs/i.test(f)) cpSync(`${PJ}/wasm/${f}`, `dist/pdfjs/wasm/${f}`);
 await build({
   entryPoints: ["src/panel.js"],
   bundle: true,
@@ -42,12 +50,26 @@ await build({
     __APPCHECK_DEBUG_TOKEN__: JSON.stringify(env.APPCHECK_DEBUG_TOKEN),
   },
 });
+// --lab: a test build that also has the picture test page (lab.html) and opens it on install. Never published.
+const lab = process.argv.includes("--lab");
+if (lab) {
+  await build({
+    entryPoints: ["src/lab.js"], bundle: true, format: "esm", platform: "browser", target: "chrome139", minify: true,
+    outfile: "dist/lab.js", logLevel: "warning",
+    define: { __FIREBASE_CONFIG__: JSON.stringify(firebaseConfig), __APPCHECK_DEBUG_TOKEN__: JSON.stringify(env.APPCHECK_DEBUG_TOKEN) },
+  });
+  cpSync("lab/lab.html", "dist/lab.html");
+  cpSync("test/fixtures", "dist/lab", { recursive: true });
+  writeFileSync("dist/sw.js", readFileSync("dist/sw.js", "utf8") +
+    '\nchrome.runtime.onInstalled.addListener((d) => { if (d.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("lab.html") }); });\n');
+}
 const version = JSON.parse(readFileSync("extension/manifest.json", "utf8")).version;
-writeFileSync("dist/BUILD.txt", `Cloak ${version} built ${new Date().toISOString()}\n`);
+writeFileSync("dist/BUILD.txt", `Cloak ${version}${lab ? " (test build with picture test)" : ""} built ${new Date().toISOString()}\n`);
 if (process.argv.includes("--zip")) {
-  rmSync("cloak.zip", { force: true });
+  const zip = lab ? "cloak-file-test.zip" : "cloak.zip";
+  rmSync(zip, { force: true });
   execFileSync("python3", ["-c",
-    "import zipfile,os,sys\nz=zipfile.ZipFile('cloak.zip','w',zipfile.ZIP_DEFLATED)\n" +
-    "for r,_,fs in os.walk('dist'):\n  for f in fs:\n    p=os.path.join(r,f); z.write(p, os.path.join('cloak', os.path.relpath(p,'dist')))\nz.close()"]);
-  console.log(`built dist/ and cloak.zip (v${version})`);
+    "import zipfile,os,sys\nz=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED)\n" +
+    "for r,_,fs in os.walk('dist'):\n  for f in fs:\n    p=os.path.join(r,f); z.write(p, os.path.join('cloak', os.path.relpath(p,'dist')))\nz.close()", zip]);
+  console.log(`built dist/ and ${zip} (v${version})`);
 } else console.log(`built dist/ (v${version})`);
