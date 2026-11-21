@@ -71,6 +71,8 @@ a GPU with more than 4 GB of memory or 16 GB of RAM (Chrome's requirements for G
    about 10 minutes).
 4. Paste a text with personal data (or use the sample below), write an instruction such as
    "Rewrite this politely and keep every detail", press **Ask cloud Gemini**.
+5. Optional: drop a PDF or a screenshot onto the page instead. Fictional test files are in
+   [`test/fixtures`](test/fixtures): a letter PDF, an email screenshot and a scanned notice.
 
 Sample text (all made up):
 
