@@ -70,8 +70,15 @@ export function stripRows(ink, width, ratio) {
     start = best;
   }
   out.push([start, h]);
-  // empty strips (margins, blank space) are not worth a model call
-  return out.filter(([a, b]) => ink.slice(a, b).some((v) => v > 0));
+  // empty strips (margins, blank space) are not worth a model call; blank space above and below the text is cut off,
+  // so the text fills more of the picture the model sees
+  const pad = Math.max(8, Math.round(width * 0.015));
+  return out.filter(([a, b]) => ink.slice(a, b).some((v) => v > 0)).map(([a, b]) => {
+    let top = a, bottom = b - 1;
+    while (!ink[top]) top++;
+    while (!ink[bottom]) bottom--;
+    return [Math.max(a, top - pad), Math.min(b, bottom + 1 + pad)];
+  });
 }
 
 /** What Nano wrote -> just the text: no code fences, no "Here is the text:" line, NONE -> "". */

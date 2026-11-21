@@ -61,6 +61,7 @@ test("strips are cut on empty rows, never through a line of text, and blank stri
   assert.ok(strips.at(-1)[1] <= 1000);
   // every text row is inside some strip
   for (let y = 0; y < 900; y++) if (ink[y]) assert.ok(strips.some(([a, b]) => y >= a && y < b), `row ${y} lost`);
+  assert.ok(strips.at(-1)[1] <= 900 + 8, `blank bottom margin is cut off: ${JSON.stringify(strips.at(-1))}`);
   assert.deepEqual(stripRows(ink, 400, "whole"), [[0, 1000]]);
   assert.deepEqual(stripRows(new Array(300).fill(1), 400, 0.75), [[0, 300]]); // short picture: one strip
 });
