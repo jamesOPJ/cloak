@@ -610,6 +610,10 @@ function renderDevice() {
 // ---------- gate: nothing is usable until Gemini Nano is on this computer ----------
 // A privacy tool must not offer a "half-protected" mode, so the whole app stays hidden (and inert)
 // until the on-device model is downloaded. The download only starts after the user agrees.
+// For anyone who has to wait for the download, or whose computer cannot run Gemini Nano.
+const DEMO_VIDEO = "https://youtu.be/boBpP_FBZyE";
+const demoLink = (lead) => el("p", {}, lead, el("a", { href: DEMO_VIDEO, target: "_blank", rel: "noopener" }, "watch the 2-minute demo"), ".");
+
 function renderGate() {
   const ready = S.device === "available";
   $("gate").hidden = ready;
@@ -649,7 +653,8 @@ function renderGate() {
   if (S.device === "downloading") {
     $("gtitle").textContent = "Downloading Gemini Nano…";
     const p = S.progress != null ? Math.round(S.progress * 100) : null;
-    body.append(el("p", {}, "Cloak opens as soon as the download finishes. You can keep using Chrome in the meantime."));
+    body.append(el("p", {}, "Cloak opens as soon as the download finishes. You can keep using Chrome in the meantime."),
+      demoLink("While you wait, "));
     bar.hidden = false;
     $("barfill").style.width = `${p ?? 0}%`;
     pct.hidden = false;
@@ -660,7 +665,8 @@ function renderGate() {
   // unavailable / unsupported
   $("gtitle").textContent = "This computer can't run Chrome's built-in AI";
   body.append(
-    el("p", {}, "Cloak only works when names can be found on your own computer, so it will not send anything to the cloud without it."),
+    el("p", {}, "Cloak only works when names can be found on your own computer, so it will not send any of your text to the cloud without it."),
+    demoLink("To see Cloak working on a computer that can run it, "),
     el("p", {}, "Chrome's built-in AI needs:"),
     el("ul", {},
       el("li", {}, "Desktop Chrome 139 or newer on Windows 10/11, macOS 13+, Linux, or a Chromebook Plus"),

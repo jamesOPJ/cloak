@@ -16,7 +16,8 @@
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "puppeteer": "^24.43.1"
   },
   "type": "module"
 }

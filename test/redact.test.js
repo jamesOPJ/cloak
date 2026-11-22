@@ -36,7 +36,7 @@ test("rules catch every fixed-format value and no names", () => {
     for (const f of found) assert.ok(s.expected.some((e) => f.includes(e) || e.includes(f)), `rule false positive: ${f}`);
   }
   const { masked } = mask(SAMPLES[0].text, ruleSpans(SAMPLES[0].text));
-  assert.deepEqual(leaks(masked, ["$185,000", "4471-2290-118", "(415) 555-0142", "d.reyes@hollistervance.com"]), []);
+  assert.deepEqual(leaks(masked, ["$185,000", "4471-2290-118", "(415) 555-0142", "d.reyes@hollistervance.example"]), []);
   assert.ok(masked.includes("Daniel Okafor"), "names are the on-device model's job");
 });
 
@@ -374,7 +374,7 @@ test("rule pack: values are cut at the right place", () => {
     ['PASSWORD="foobar"', "foobar"], ["mapname=mapper,pass=foo,fstype=ext4", "foo"], ["?pwd=Qm9O&lang=en", "Qm9O"],
     ['{"api_key": "abc123def456ghi"}', "abc123def456ghi"], ["db_password: hunter2 # prod", "hunter2"], ["password: hunter", "hunter"],
     ["ssh james@10.0.0.4", "10.0.0.4"], ["ssh james@10.0.0.4", "james"], ["C:\\Users\\yiwen.chen\\Desktop", "yiwen.chen"],
-    ["https://www.linkedin.com/in/yi-wen-chen-123/", "yi-wen-chen-123"], ["curl https://staging.acme.com/health", "staging.acme.com"],
+    ["https://www.linkedin.com/in/yi-wen-chen-example/", "yi-wen-chen-example"], ["curl https://staging.acme.example/health", "staging.acme.example"],
     ["mongodb+srv://app:Pa55w0rd@cluster0.ab1cd.mongodb.net/db", "Pa55w0rd"], ["mongodb+srv://app:Pa55w0rd@cluster0.ab1cd.mongodb.net/db", "cluster0.ab1cd.mongodb.net"],
   ];
   for (const [text, want] of cases) {
@@ -469,7 +469,7 @@ const people = (extra = {}) => [{ name: "Staff", kind: "people", entries: STAFF,
 
 test("lists: pasting a column keeps 'Chen, Yi-Wen' whole; Excel rows split on tabs; CSV quotes, semicolons and BOM", () => {
   assert.deepEqual(parseTable("Chen, Yi-Wen\nLiu, Kevin\n\n"), [["Chen, Yi-Wen"], ["Liu, Kevin"]]);
-  assert.deepEqual(parseTable("Full Name\tEmail\nYi-Wen Chen\tyw@x.com\n"), [["Full Name", "Email"], ["Yi-Wen Chen", "yw@x.com"]]);
+  assert.deepEqual(parseTable("Full Name\tEmail\nYi-Wen Chen\tyw@x.example\n"), [["Full Name", "Email"], ["Yi-Wen Chen", "yw@x.example"]]);
   assert.deepEqual(parseTable('﻿id,name,email\r\n1,"Chen, Yi-Wen",a@b.c\r\n2,"Say ""Hi"" Ltd",d@e.f\r\n', "csv"),
     [["id", "name", "email"], ["1", "Chen, Yi-Wen", "a@b.c"], ["2", 'Say "Hi" Ltd', "d@e.f"]]);
   assert.deepEqual(parseTable("Name;City\nAcme GmbH;Berlin\n", "csv"), [["Name", "City"], ["Acme GmbH", "Berlin"]]);

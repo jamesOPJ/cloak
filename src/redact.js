@@ -186,16 +186,25 @@ const IPV4 = /(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2
 const IPV6 = /(?<![\w:])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?)(?![\w:])/gi;
 const PUBLIC_IP = new Set(["0.0.0.0", "8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "9.9.9.9"]);
 const PUBLIC_HOST = /^(?:localhost|host|hostname|server|remote|github\.com|gitlab\.com|bitbucket\.org|(?:[\w-]+\.)*example(?:\.(?:com|org|net))?|[\w.-]+\.(?:test|invalid|example))$/i;
+// Documentation names (api.example.com, x.test) are public, unless an internal label says otherwise
+// ("db.internal.acme-corp.example" in a sample is written to look like a private host).
+function publicHost(h) {
+  if (!PUBLIC_HOST.test(h)) return false;
+  const labels = h.split("."), tld = labels.at(-1);
+  return !(/^(?:example|test|invalid)$/i.test(tld) && labels.slice(0, -1).some((l) => INTERNAL_LABEL.test(l)));
+}
 function hostSpans(text) {
   const out = [];
   for (const m of text.matchAll(HOST)) {
     const labels = m[0].split("."), tld = labels.at(-1);
     // the marker must be a subdomain label (web.dev and protobuf.dev are public sites), or a private suffix
-    const marked = labels.slice(0, -1).some((l) => INTERNAL_LABEL.test(l)) || /^(?:internal|local|lan|corp|intranet|home)$/i.test(tld);
-    if (!marked || PUBLIC_HOST.test(m[0])) continue;
+    const labelMarked = labels.slice(0, -1).some((l) => INTERNAL_LABEL.test(l));
+    const marked = labelMarked || /^(?:internal|local|lan|corp|intranet|home)$/i.test(tld);
+    const reserved = /^(?:example|test|invalid)$/i.test(tld);
+    if (!marked || publicHost(m[0])) continue;
     const before = text.slice(Math.max(0, m.index - 2), m.index), after = text.slice(m.index + m[0].length, m.index + m[0].length + 2);
     const hostContext = before === "//" || before.endsWith("@") || /^:\d/.test(after);
-    if ((PUBLIC_TLD.test(tld) && labels.slice(0, -1).some((l) => INTERNAL_LABEL.test(l))) || hostContext)
+    if (((PUBLIC_TLD.test(tld) || reserved) && labelMarked) || hostContext)
       out.push({ text: m[0], type: "HOST" });
   }
   for (const m of text.matchAll(IPV4))
@@ -206,13 +215,13 @@ function hostSpans(text) {
   for (const m of text.matchAll(/\b[a-z][a-z0-9+.-]{1,20}:\/\/([^\s:/@'"`]+)(?::([^\s@/'"`]+))?@([^\s/:?#'"`,;]+)/gi)) {
     if (realUser(m[1])) out.push({ text: m[1], type: "USER" });
     if (m[2] && realValue(m[2], true, "strong")) out.push({ text: m[2], type: "SECRET" });
-    if (!PUBLIC_HOST.test(m[3]) && !/^127\./.test(m[3])) out.push({ text: m[3], type: "HOST" });
+    if (!publicHost(m[3]) && !/^127\./.test(m[3])) out.push({ text: m[3], type: "HOST" });
   }
   // ssh deploy@prod-db, scp file james@10.0.0.4:/tmp
   for (const line of text.match(/\b(?:ssh|scp|sftp|rsync|mosh)\b[^\n]*/g) || [])
     for (const m of line.matchAll(/(?<![\w.-])([A-Za-z_][\w.-]*)@([A-Za-z0-9][\w.-]*[A-Za-z0-9])/g)) {
       if (realUser(m[1])) out.push({ text: m[1], type: "USER" });
-      if (!PUBLIC_HOST.test(m[2]) && !/^127\./.test(m[2])) out.push({ text: m[2], type: "HOST" });
+      if (!publicHost(m[2]) && !/^127\./.test(m[2])) out.push({ text: m[2], type: "HOST" });
     }
   return out;
 }

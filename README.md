@@ -11,6 +11,12 @@ card and account numbers, IDs, passwords, API keys, IBANs…). Everything privat
 
 **Demo video (2 min):** https://youtu.be/boBpP_FBZyE
 
+![Your text on the left, exactly what the cloud receives on the right, and the Hidden items panel](docs/compare.png)
+
+| The answer, restored on your computer | A scanned PDF read by Gemini Nano, then hidden |
+|---|---|
+| ![A cloud answer with the real names put back on this computer](docs/answer.png) | ![A scanned parking notice read on the device, names and numbers replaced by placeholders](docs/scanned-pdf.png) |
+
 Built for #BuildHybridAI 2026 (Firebase AI Logic). All code in this repository was written during the hackathon
 (started November 14, 2026).
 
@@ -31,8 +37,17 @@ The split between on-device and cloud is the privacy boundary, not a fallback:
   template is [`remoteconfig.template.json`](remoteconfig.template.json); a remote value that would switch a protection
   off (an on-device prompt without `{text}`) is ignored and the built-in value is used.
 - **App Check** protects the cloud calls (debug provider for this submission, as allowed by the rules).
-- If this computer cannot run Gemini Nano, Cloak stays locked and sends nothing: there is no "half-protected" mode.
-  Gemini Nano is only downloaded after the user agrees (size, time and disk space are shown first).
+- If this computer cannot run Gemini Nano, Cloak stays locked and sends none of your text: there is no
+  "half-protected" mode. Gemini Nano is only downloaded after the user agrees (size, time and disk space are shown first).
+- **Why not `PREFER_ON_DEVICE`:** its automatic cloud fallback would send the original text to cloud Gemini whenever
+  the device model is missing or busy, which is exactly the leak Cloak exists to prevent. Finding runs with
+  `ONLY_ON_DEVICE`, answering with `ONLY_IN_CLOUD`, and nothing in between.
+
+**Measured on a real device** (MacBook, Chrome 154, November 14): with the plain-list prompt Cloak uses, Cloak hid
+27 of 27 private values in four sample texts, two runs each (people, companies and addresses found by Gemini Nano,
+the rest by fixed rules), with no invented names and about 2 seconds per text. It is a small test, not a benchmark,
+and Gemini Nano's answers can differ between runs, so Cloak adds safety nets: fixed-format rules, repair of near-miss
+names, and a "looks like a name" check that must be hidden or confirmed before anything is sent.
 
 Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact.js) (rules, masking, restoring),
 [`src/fileread.js`](src/fileread.js) (PDFs and pictures), [`src/panel.js`](src/panel.js) (the app).
@@ -50,8 +65,8 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
   be moved anywhere with its Move button.
 - **Select any text to hide it**: as a new placeholder, as the same thing as an already hidden value, or as your own
   word.
-- **Your rules** (always replace "Acme Corp, Acme" with "Client A") and **Lists** (import a column of people,
-  companies or projects from Excel or CSV; every entry gets its own placeholder; optional stable code names such as
+- **Your rules** (always replace "Acme Corp, Acme" with "Client A") and **Lists** (paste a column of people,
+  companies or projects from Excel or Google Sheets, or open a CSV file; every entry gets its own placeholder; optional stable code names such as
   `Employee-017`).
 - **Rule pack**: API keys of many vendors, JWTs, private keys, connection strings, internal hosts and IPs,
   usernames in paths, IBAN/SWIFT/routing numbers, tax IDs and national IDs of many countries, and phone numbers
@@ -84,7 +99,7 @@ Sample text (all made up):
 ```
 Hi Margaret, following up on the Hollister & Vance settlement. Our client, Daniel Okafor, can accept $185,000
 if payment reaches account 4471-2290-118 by March 3. Call me at (415) 555-0142 or reply to
-d.reyes@hollistervance.com. Best, Diana Reyes
+d.reyes@hollistervance.example. Best, Diana Reyes
 ```
 
 ## Build from source
@@ -123,9 +138,11 @@ node e2e/privacy.e2e.mjs [--dark] [--narrow] [--download] [--no-fake]
 node e2e/files.e2e.mjs  # PDFs, screenshots, scanned pages (fictional files in test/fixtures)
 ```
 
-The end-to-end test drives the real extension in Chrome (with a stand-in for Gemini Nano), records **every network
-request body**, and fails if any of ~100 sensitive values from the test texts appears in any of them. Every
-protection was also checked the other way round: break it on purpose, and a test must fail.
+The end-to-end tests drive the real extension in Chrome, record **every network request body**, and fail if any of
+~100 sensitive values from the test texts appears in any of them. They use a scripted stand-in for Gemini Nano, so
+they test Cloak's pipeline, not Nano's accuracy (see the real-device numbers above). Every protection was also
+checked the other way round: break it on purpose, and a test must fail. `npm install` also installs Puppeteer (with
+its own Chrome) for these tests; they load the build in `dist/`, so run `node build.mjs` first.
 
 ## Limits
 

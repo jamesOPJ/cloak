@@ -2,8 +2,8 @@
 export const SAMPLES = [
   {
     name: "Legal email",
-    text: "Hi Margaret, following up on the Hollister & Vance settlement. Our client, Daniel Okafor, can accept $185,000 if payment reaches account 4471-2290-118 by March 3. Call me at (415) 555-0142 or reply to d.reyes@hollistervance.com. Best, Diana Reyes",
-    expected: ["Margaret", "Hollister & Vance", "Daniel Okafor", "$185,000", "4471-2290-118", "(415) 555-0142", "d.reyes@hollistervance.com", "Diana Reyes"],
+    text: "Hi Margaret, following up on the Hollister & Vance settlement. Our client, Daniel Okafor, can accept $185,000 if payment reaches account 4471-2290-118 by March 3. Call me at (415) 555-0142 or reply to d.reyes@hollistervance.example. Best, Diana Reyes",
+    expected: ["Margaret", "Hollister & Vance", "Daniel Okafor", "$185,000", "4471-2290-118", "(415) 555-0142", "d.reyes@hollistervance.example", "Diana Reyes"],
   },
   {
     name: "HR review",
@@ -93,13 +93,13 @@ Ext. 2216 | zhihao.lin@hengyuan.example`,
     name: "Developer paste",
     text: `$ cd /Users/james.chen/projects/acme-billing
 $ cat .env
-DATABASE_URL=postgres://admin:S3cr3tPass!@db.internal.acme-corp.com:5432/billing
+DATABASE_URL=postgres://admin:S3cr3tPass!@db.internal.acme-corp.example:5432/billing
 AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
 AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
 STRIPE_SECRET_KEY=sk_live_51H8xYzAbCdEfGhIjKlMnOpQr
 GITHUB_TOKEN=ghp_16C7e42F292c6912E7710c838347Ae178B4a
 OPENAI_API_KEY=sk-proj-Abc123Def456Ghi789Jkl012Mno345
-$ curl -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U" https://api.internal.acme-corp.com/v1/invoices?api_key=f81d4fae7dec11d0a76500a0c91e6bf6
+$ curl -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U" https://api.internal.acme-corp.example/v1/invoices?api_key=f81d4fae7dec11d0a76500a0c91e6bf6
 $ ssh deploy@10.12.4.27 -i ~/.ssh/acme_prod.pem
 Traceback (most recent call last):
   File "/Users/james.chen/projects/acme-billing/app/billing.py", line 42, in charge
@@ -109,9 +109,9 @@ MIIEpAIBAAKCAQEA7bq98IbbrS9KJpUcAv3n
 hG5xQ0r8LmWk2VbT9sNcD4eYfZ1aRjKpUo7
 T3sYvB8nQ2mXc6LwZ0dFhJ5gK1rPqA9eU4i=
 -----END RSA PRIVATE KEY-----`,
-    expected: ["james.chen", "S3cr3tPass!", "db.internal.acme-corp.com", "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    expected: ["james.chen", "S3cr3tPass!", "db.internal.acme-corp.example", "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
       "sk_live_51H8xYzAbCdEfGhIjKlMnOpQr", "ghp_16C7e42F292c6912E7710c838347Ae178B4a", "sk-proj-Abc123Def456Ghi789Jkl012Mno345",
-      "eyJhbGciOiJIUzI1NiJ9", "api.internal.acme-corp.com", "f81d4fae7dec11d0a76500a0c91e6bf6", "10.12.4.27",
+      "eyJhbGciOiJIUzI1NiJ9", "api.internal.acme-corp.example", "f81d4fae7dec11d0a76500a0c91e6bf6", "10.12.4.27",
       "MIIEpAIBAAKCAQEA7bq98IbbrS9KJpUcAv3n", "hG5xQ0r8LmWk2VbT9sNcD4eYfZ1aRjKpUo7", "T3sYvB8nQ2mXc6LwZ0dFhJ5gK1rPqA9eU4i="],
   },
   {

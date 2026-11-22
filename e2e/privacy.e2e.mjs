@@ -857,7 +857,7 @@ try {
     await lp.goto(`chrome-extension://${id}/panel.html`);
     await lw(() => !document.getElementById("app").hidden);
     await lp.evaluate(() => document.getElementById("listsbtn").click());
-    await type("#listpaste", "Full Name\tEmail\nYi-Wen Chen\tyw@x.com\nKevin Liu\tkl@x.com\nGrace Park\tgp@x.com\nMei Chen\tmc@x.com");
+    await type("#listpaste", "Full Name\tEmail\nYi-Wen Chen\tyw@x.example\nKevin Liu\tkl@x.example\nGrace Park\tgp@x.example\nMei Chen\tmc@x.example");
     const imp = await lp.evaluate(() => ({ open: document.getElementById("importbox").open, col: document.getElementById("listcol").selectedOptions[0]?.textContent,
       header: document.getElementById("listheader").checked, preview: document.getElementById("listpreview").textContent, colShown: document.getElementById("listcolwrap").checkVisibility() }));
     (imp.open && imp.colShown && imp.col === "Full Name" && imp.header && /^4 entries: Yi-Wen Chen, Kevin Liu, Grace Park, Mei Chen$/.test(imp.preview))
