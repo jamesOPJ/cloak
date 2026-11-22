@@ -60,7 +60,9 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
   "Show changes" and "As sent"; follow-ups are masked too, the cloud gets the whole conversation (placeholders only),
   and a value keeps the same placeholder for the whole conversation.
 - **Honest warnings**: if an answer leaves out details from your text, Cloak says which kinds and offers
-  "Ask again, keep everything"; text Cloak cannot check (non-English) must be confirmed before sending.
+  "Ask again, keep everything"; text Cloak cannot check (non-English) must be confirmed before sending; words that
+  still look like names must be hidden or sent with a second press; an answer that puts back one of your passwords,
+  keys or account numbers says so.
 - Your text is never stored. Only your rules, lists and saved instructions are kept, in `chrome.storage.local`.
 
 ## Try it (judges)
@@ -116,7 +118,7 @@ node build.mjs --zip    # also cloak.zip
 ## Tests
 
 ```
-npm test                # 125 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
+npm test                # 131 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
 node e2e/privacy.e2e.mjs [--dark] [--narrow] [--download] [--no-fake]
 node e2e/files.e2e.mjs  # PDFs, screenshots, scanned pages (fictional files in test/fixtures)
 ```

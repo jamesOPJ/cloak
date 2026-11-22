@@ -493,7 +493,9 @@ export function customSpans(text, groups) {
 //  - a short span still covers its own separate occurrences ("Liu" in "Mr. Liu" after "Kevin Liu");
 //  - nothing is ever replaced inside an inserted placeholder.
 // Same value -> same placeholder; [TYPE_n] numbered in reading order; user rules use their own word.
-export function mask(text, spans) {
+// `prior`: the `assign` of an earlier mask() in the same conversation. Values keep the placeholder they had, and new
+// values get the next free number, so "[PERSON_2]" means the same person in every message (it once moved to another).
+export function mask(text, spans, prior = null) {
   const uniq = [];
   for (const s of spans) if (s?.text && !uniq.some((u) => u.text === s.text && u.label === s.label && !u.titled === !s.titled)) uniq.push(s);
   const order = [...uniq].sort((a, b) => (b.label ? 1 : 0) - (a.label ? 1 : 0) || b.text.length - a.text.length);
@@ -508,8 +510,15 @@ export function mask(text, spans) {
   const pieces = [];           // [start, end, placeholder] over the ORIGINAL text, for row-aligned display
   const map = new Map();       // placeholder -> original
   const noRestore = new Set(); // user words whose real value must not be put back
-  const phOfValue = new Map();
+  const phOfValue = new Map(prior || []);
   const counters = {};
+  for (const ph of phOfValue.values()) {
+    const m = /^\[([A-Z]+)_(\d+)\]$/.exec(ph);
+    if (m) counters[m[1]] = Math.max(counters[m[1]] || 0, Number(m[2]));
+  }
+  // Placeholders the text already contains ("Dear [PERSON_1]," in a template) are never given to a real value,
+  // so the cloud cannot confuse them and they are never "restored" to someone.
+  const literal = new Set([...text.matchAll(PH_RE)].map(phKey));
   // `sameAs`: the user said this text is the same thing as an already hidden value ("Kev" = "Kevin Liu"),
   // so it gets that value's placeholder, and restoring gives the full value.
   const targetOf = (s) => (s.sameAs ? uniq.find((u) => u.text === s.sameAs && !u.sameAs && !u.titled) : null);
@@ -520,9 +529,16 @@ export function mask(text, spans) {
     let ph = phOfValue.get(key);
     if (!ph) {
       if (s.label) ph = s.label;
-      else { counters[s.type] = (counters[s.type] || 0) + 1; ph = `[${s.type}_${counters[s.type]}]`; }
+      else {
+        let n = counters[s.type] || 0;
+        do n++; while (literal.has(`[${s.type}_${n}]`));
+        counters[s.type] = n;
+        ph = `[${s.type}_${n}]`;
+      }
       phOfValue.set(key, ph);
-      if (!map.has(ph)) map.set(ph, s.restoreTo || s.text); // a user word restores to the first variant that appears
+    }
+    if (!map.has(ph)) {
+      map.set(ph, s.restoreTo || s.text); // a user word restores to the first variant that appears
       if (s.label && s.restore === false) noRestore.add(ph);
     }
     masked += text.slice(last, a) + ph;
@@ -530,7 +546,36 @@ export function mask(text, spans) {
     last = b;
   }
   masked += text.slice(last);
-  return { masked, map, noRestore, pieces };
+  return { masked, map, noRestore, pieces, assign: phOfValue };
+}
+
+// A found name also hides its other casings: "DANIEL OKAFOR" and "daniel okafor" for "Daniel Okafor" (several
+// words: any casing); one word only in CAPITALS ("KOVAC"), so a name like "May" never hides "may we start".
+export function caseVariants(text, spans) {
+  const out = [];
+  for (const s of spans) {
+    if (!["PERSON", "ORG", "ADDRESS"].includes(s.type) || s.sameAs || s.titled || s.text.length < 3) continue;
+    const several = /\s/.test(s.text.trim());
+    const pre = /^[\p{L}\p{N}]/u.test(s.text) ? "(?<![\\p{L}\\p{N}])" : "";
+    const post = /[\p{L}\p{N}]$/u.test(s.text) ? "(?![\\p{L}\\p{N}])" : "";
+    const re = several ? new RegExp(pre + escapeRe(s.text) + post, "giu") : new RegExp(pre + escapeRe(s.text.toUpperCase()) + post, "gu");
+    for (const m of text.matchAll(re))
+      if (m[0] !== s.text && !out.some((o) => o.text === m[0]) && !spans.some((o) => o.text === m[0]))
+        out.push({ text: m[0], type: s.type, by: s.by || "model", sameAs: s.text });
+  }
+  return out;
+}
+
+// Placeholders of passwords, keys, account/card numbers, IDs and birth dates that an answer puts back. A text
+// from someone else can ask the cloud to list them, so the restored draft would carry them to that person.
+const SENSITIVE_RESTORE = new Set(["SECRET", "ACCOUNT", "ID", "DOB"]);
+export function sensitiveRestored(raw, map) {
+  const out = [];
+  for (const m of String(raw).matchAll(PH_RE)) {
+    const ph = phKey(m);
+    if (SENSITIVE_RESTORE.has(ph.slice(1, ph.lastIndexOf("_"))) && map.has(ph) && !out.includes(ph)) out.push(ph);
+  }
+  return out;
 }
 
 // Restore on this device. Tolerates the cloud model writing "[person_1]", "PERSON_1" or "[ PERSON_1 ]".

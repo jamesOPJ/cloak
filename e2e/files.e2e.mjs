@@ -263,6 +263,13 @@ try {
   });
   from = requests.length;
   await page.click("#ask");
+  await new Promise((r) => setTimeout(r, 800));
+  // words that look like names still visible: the first press only points at them, the second sends
+  const gated = await page.evaluate(() => [document.getElementById("ask").textContent, document.getElementById("asknote").textContent]);
+  if (/Send anyway/.test(gated[0])) {
+    check(!requests.slice(from).some((r) => /generateContent/.test(r.url)), `possible names visible: the first press sent nothing ("${gated[0]}")`, "the first press sent the text");
+    await page.click("#ask");
+  }
   await wait(() => document.querySelector("#thread .bubble.ai:not(.typing)"), null, 90000);
   const cloud = requests.slice(from).filter((r) => /generateContent/.test(r.url));
   const keys = FILES.flatMap((f) => f.keys);

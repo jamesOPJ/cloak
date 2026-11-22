@@ -4,7 +4,7 @@ import { appendText, fileKind } from "./filetext.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
-  unreadableNameAnswer,
+  unreadableNameAnswer, caseVariants, sensitiveRestored,
   alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
   parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes, TOPIC_TYPES,
   listSpans, validLists, parseTable, looksLikeHeader, nameColumn, cleanEntries, codeName, nameClusters, LIST_KINDS, inlineDiff, mergeTopics,
@@ -92,7 +92,9 @@ function el(tag, props = {}, ...kids) {
 function allSpans() { return [...S.custom, ...S.list, ...S.rule, ...S.model, ...S.repair, ...S.user]; }
 function recompute() {
   const spans = allSpans().filter((s) => !S.revealed.has(s.text) && !s.text.includes("\u2042"));
-  const { masked, map, noRestore, pieces } = mask(S.doc, spans);
+  // inside a conversation, values keep the placeholder they were sent with (new ones get the next number)
+  const { masked, map, noRestore, pieces, assign } = mask(S.doc, spans, S.conv && convFresh() ? S.conv.assign : null);
+  S.assign = assign;
   S.noRestore = noRestore;
   S.pieces = pieces;
   const parts = masked.split(SEP);
@@ -692,16 +694,32 @@ function renderAsk() {
   const visible = visibleSuggestions().length;
   const unchecked = n === "skipped" || n === "error";
   const action = "Ask cloud Gemini";
+  const names = `${visible} possible name${visible === 1 ? "" : "s"} visible`;
+  const gate = sugGate();
   btn.textContent = S.instrBusy ? "Checking your instruction…" : S.asking ? "Asking cloud Gemini…" : waiting ? "Waiting for the name check…"
     : !hasTask ? "Write an instruction first"
-    : unchecked && visible ? `${action} anyway (${visible} possible name${visible === 1 ? "" : "s"} visible)`
+    : gate && S.sugAck === gate ? `Send anyway (${names})`
+    : gate ? `${action} (${names})`
+    : unchecked && visible ? `${action} anyway (${names})`
     : visibleTopics().length ? `${action} (${visibleTopics().length} sensitive detail${visibleTopics().length === 1 ? "" : "s"} visible)` : action;
   note.className = "fine center";
   if (!hasText) note.textContent = "";
   else if (!navigator.onLine) note.textContent = "You're offline. Connect to ask the cloud.";
   else if (n === "skipped" || n === "error" || confirm === "foreign") { note.textContent = "Cloak could not check everything. Review the preview before sending."; note.className = "fine center warn"; }
   else note.textContent = `Only step 2 and the instruction are sent — ${S.map.size} value${S.map.size === 1 ? "" : "s"} replaced. The answer is restored here.`;
+  if (gate && hasTask && !waiting) {
+    note.textContent = S.sugAck === gate
+      ? "Press again to send the words that look like names as they are, or hide them in To check first."
+      : `${visible === 1 ? "A word that looks like a name is" : `${visible} words that look like names are`} still visible (marked in the preview). Hide ${visible === 1 ? "it" : "them"} in To check, or press again to send ${visible === 1 ? "it" : "them"} as ${visible === 1 ? "it is" : "they are"}.`;
+    note.className = "fine center warn";
+  }
   if (S.changedNote && hasText) { note.textContent = CHANGED; note.className = "fine center warn"; }
+}
+// Words that look like names are still visible and the user has not confirmed a failed check: the first press
+// on Ask only points at them; pressing again (with the same words visible) sends them as they are.
+function sugGate() {
+  if (needsConfirm()) return ""; // the confirm box already says "I have hidden every private word myself"
+  return visibleSuggestions().join("|");
 }
 
 function renderCopy() {
@@ -792,7 +810,7 @@ function checkPart(part, onProgress) {
       topics = groundTopics(part, parseTopicList(t.raw)).map((x) => ({ ...x, by: "model" }));
     } catch (e) { topicError = e?.code || e?.message || "unknown error"; }
     // "Yi-Wen Chen" found -> also hide "Yi-Wen" where it appears alone ("Dear Yi-Wen,")
-    nameCache.set(part, { ok: [...found.filter((x) => x.by === "model"), ...nameParts(part, found)], repaired, fixes, ms: r.ms, topics, topicError, topicMs });
+    nameCache.set(part, { ok: [...found.filter((x) => x.by === "model"), ...nameParts(part, found), ...caseVariants(part, found)], repaired, fixes, ms: r.ms, topics, topicError, topicMs });
     if (nameCache.size > 30) nameCache.delete(nameCache.keys().next().value);
     S.warm = true;
   })().finally(() => inflight.delete(part));
@@ -900,7 +918,9 @@ async function sendConversation() {
 function addAnswer(r) {
   const c = S.conv;
   const prevAi = [...c.turns].reverse().find((t) => t.role === "model");
-  c.turns.push({ role: "model", raw: r.text, map: new Map(S.map), noRestore: new Set(S.noRestore), ms: r.ms, source: r.source,
+  // every placeholder used so far in this conversation can be restored, also one no longer in the text
+  c.allMap = new Map([...(c.allMap || []), ...S.map]);
+  c.turns.push({ role: "model", raw: r.text, map: new Map(c.allMap), noRestore: new Set(S.noRestore), ms: r.ms, source: r.source,
     base: prevAi ? unmask(prevAi.raw, prevAi.map, prevAi.noRestore) : c.original, baseName: prevAi ? "the previous answer" : "your text" });
   $("result").hidden = false;
   renderThread();
@@ -927,8 +947,10 @@ async function ask() {
     renderAsk();
     return;
   }
+  const gate = sugGate();
+  if (gate && S.sugAck !== gate) { S.sugAck = gate; renderAsk(); return; }
   const masked = S.masked, task = S.maskedTask.trim();
-  S.conv = { key: S.text + SEP + S.task, original: S.text, masked, turns: [{ role: "user", kind: "first", task, text: masked, content: `${task}\n\n---\n${masked}` }] };
+  S.conv = { key: S.text + SEP + S.task, original: S.text, masked, assign: new Map(S.assign), allMap: new Map(S.map), turns: [{ role: "user", kind: "first", task, text: masked, content: `${task}\n\n---\n${masked}` }] };
   $("result").hidden = false;
   try {
     addAnswer(await sendConversation());
@@ -946,6 +968,7 @@ async function reply(kind, masked, original) {
   const c = S.conv;
   if (!c || !convFresh() || !masked.trim()) return;
   c.turns.push({ role: "user", kind, content: masked.trim(), original });
+  c.assign = new Map(S.assign); // the numbers this message was sent with stay fixed for the rest of the conversation
   if (kind === "follow") { $("revise").value = ""; onInputChange("revise"); } // the message is now part of the conversation
   $("revisenote").textContent = "";
   try {
@@ -998,6 +1021,9 @@ function renderThread(waiting = false) {
       else content.append(...d.parts.map((p) => (p.op === "same" ? p.t : el("span", { class: p.op }, p.t))));
     } else content.append(restored);
     b.append(content);
+    const secrets = t.view === "sent" ? [] : sensitiveRestored(t.raw, t.map);
+    if (secrets.length) b.append(el("div", { class: "secretwarn" },
+      `This answer includes ${describeDropped(secrets)} from your text, put back on this computer. Check it before you send it to anyone.`));
     if (t.view === "changes") {
       const d = wordDiff(t.base, restored);
       b.append(el("span", { class: "diffnote" }, !d ? "Too long to mark the changes." : `Compared with ${t.baseName}: green = new, red = removed (kept about ${Math.round(d.kept * 100)}%).`));

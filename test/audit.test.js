@@ -103,3 +103,41 @@ test("F011: the Remote Config template holds exactly the built-in values", () =>
   const published = Object.fromEntries(Object.entries(t.parameters).map(([k, v]) => [k, v.defaultValue.value]));
   assert.deepEqual(published, Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, String(v)])));
 });
+
+// F005: a later message hid a name that also stood earlier in the text, and every placeholder after it moved up
+// one number; the cloud's answer about [PERSON_2] (Carol in the first message) was shown as Bob.
+test("F005: inside a conversation, placeholders keep their numbers when a new value is hidden", () => {
+  const SEP = "\n\n⁂⁂⁂\n\n";
+  const text = "Alice Johnson approved the refund. Bob Smith refused. Carol White will pay.";
+  const s1 = [{ text: "Alice Johnson", type: "PERSON" }, { text: "Carol White", type: "PERSON" }];
+  const m1 = R.mask([text, "Who refused?", ""].join(SEP), s1);
+  const follow = "Draft a polite note to Bob Smith.";
+  const m2 = R.mask([text, "Who refused?", follow, follow].join(SEP), [...s1, { text: "Bob Smith", type: "PERSON" }], m1.assign);
+  assert.equal(m2.map.get("[PERSON_1]"), "Alice Johnson");
+  assert.equal(m2.map.get("[PERSON_2]"), "Carol White");
+  assert.equal(m2.map.get("[PERSON_3]"), "Bob Smith");
+});
+
+// F006: the text itself contained "[PERSON_1]" (a template), and the real person got the same placeholder.
+test("F006: placeholders already written in the text are never given to a real value, and are not restored", () => {
+  const text = "Template: Dear [PERSON_1], your code is [EMAIL_1]. Fill it for Daniel Okafor (d.okafor@example.com).";
+  const { masked, map } = R.mask(text, [...R.ruleSpans(text), { text: "Daniel Okafor", type: "PERSON" }]);
+  assert.ok(!map.has("[PERSON_1]") && !map.has("[EMAIL_1]"), JSON.stringify([...map]));
+  assert.match(masked, /Dear \[PERSON_1\], your code is \[EMAIL_1\]\. Fill it for \[PERSON_2\] \(\[EMAIL_2\]\)/);
+  assert.equal(R.unmask("Dear [PERSON_1] ... [PERSON_2]", map), "Dear [PERSON_1] ... Daniel Okafor");
+});
+
+// F007: "DANIEL OKAFOR" and "daniel okafor" stayed visible after "Daniel Okafor" was found.
+test("F007: other casings of a found name are hidden with the same placeholder", () => {
+  const text = "Daniel Okafor wrote. DANIEL OKAFOR signed. daniel okafor emailed. KOVAC called; Kovac agreed. may we start?";
+  const found = [{ text: "Daniel Okafor", type: "PERSON", by: "model" }, { text: "Kovac", type: "PERSON", by: "model" }, { text: "May", type: "PERSON", by: "model" }];
+  const { masked } = R.mask(text, [...found, ...R.caseVariants(text, found)]);
+  assert.equal(masked, "[PERSON_1] wrote. [PERSON_1] signed. [PERSON_1] emailed. [PERSON_2] called; [PERSON_2] agreed. may we start?");
+});
+
+// F009: text from someone else asked the cloud to list [SECRET_n]; restored, the draft held the user's password.
+test("F009: an answer that puts back a password, key, account or ID is reported", () => {
+  const map = new Map([["[SECRET_1]", "Tr0ub4dor&3"], ["[ACCOUNT_1]", "DE89370400440532013000"], ["[PERSON_1]", "Ann"]]);
+  assert.deepEqual(R.sensitiveRestored("Dear [PERSON_1], Ref: [SECRET_1] [ACCOUNT_1]", map), ["[SECRET_1]", "[ACCOUNT_1]"]);
+  assert.deepEqual(R.sensitiveRestored("Dear [PERSON_1], thanks.", map), []);
+});
