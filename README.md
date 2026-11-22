@@ -114,7 +114,7 @@ node build.mjs --zip    # also cloak.zip
 ## Tests
 
 ```
-npm test                # 118 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
+npm test                # 125 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
 node e2e/privacy.e2e.mjs [--dark] [--narrow] [--download] [--no-fake]
 node e2e/files.e2e.mjs  # PDFs, screenshots, scanned pages (fictional files in test/fixtures)
 ```

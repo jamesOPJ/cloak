@@ -256,14 +256,52 @@ export function ruleSpans(text) {
 }
 
 // A span only counts where it stands as whole words ("Al" must not match inside "Also").
-function spanRegex(t) {
-  const pre = /^[A-Za-z0-9]/.test(t) ? "(?<![A-Za-z0-9])" : "";
+// `titled`: only right after a title or greeting ("Ms. Carter", "Dear Hope"), for name parts that are also English words.
+const TITLE_BEFORE = "(?<=(?<![A-Za-z])(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Professor|Sir|Madam|Mister|Dear|Attn)\\.?[ \\t]{1,3})";
+function spanRegex(t, titled = false) {
+  const pre = titled ? TITLE_BEFORE : /^[A-Za-z0-9]/.test(t) ? "(?<![A-Za-z0-9])" : "";
   const post = /[A-Za-z0-9]$/.test(t) ? "(?![A-Za-z0-9])" : "";
   return new RegExp(pre + escapeRe(t) + post, "g");
 }
 export const occursIn = (text, t) => spanRegex(t).test(text);
 const replaceSpan = (text, t, ph) => text.replace(spanRegex(t), () => ph);
 const firstIndex = (text, t) => text.search(spanRegex(t));
+
+// Text for the on-device model, in pieces of at most `max` characters. Paragraphs stay together when they fit.
+// A longer paragraph is cut at a space (never inside a word) and each piece repeats the last ~200 characters
+// of the previous one, so a name near a cut is seen whole at least once ("Daniel Oka" | "for" leaked before).
+export function splitChunks(text, max) {
+  max = Math.min(20000, Math.max(300, Math.floor(Number(max)) || 1800));
+  if (text.length <= max) return [text];
+  const out = [];
+  let cur = "";
+  for (const part of text.split(/(\n\s*\n)/)) {
+    if ((cur + part).length > max && cur) { out.push(cur); cur = ""; }
+    if (part.length > max) out.push(...longPieces(part, max));
+    else cur += part;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+function longPieces(p, max) {
+  const overlap = Math.min(200, Math.floor(max / 4));
+  const out = [];
+  let start = 0;
+  for (;;) {
+    let end = Math.min(p.length, start + max);
+    if (end < p.length) {
+      const space = p.slice(start + overlap * 2, end).search(/\s\S*$/); // last space in the piece
+      if (space >= 0) end = start + overlap * 2 + space + 1;
+    }
+    out.push(p.slice(start, end));
+    if (end >= p.length) return out;
+    // the next piece starts about `overlap` characters back, at the start of a word
+    let next = end - overlap;
+    const sp = p.slice(next, end).search(/\s\S/);
+    next = sp >= 0 ? next + sp + 1 : end;
+    start = next > start ? next : end;
+  }
+}
 
 // Keep only model spans that really occur in the text (models sometimes invent or paraphrase).
 export function groundSpans(text, spans, by = "model") {
@@ -292,9 +330,35 @@ const KIND_RE = "(PERSON|NAME|ORG|ORGANIZATION|COMPANY|ADDRESS)";
 // Accepts the formats Gemini Nano actually produces: "ORG: Acme", "TYPE: ORG, Acme" (seen on a real Mac),
 // "Acme (ORG)", bullets/numbers, and several items joined with "|" or ";" on one line.
 export function parseNameList(raw) {
+  return parseNameLines(raw).map(({ text, type }) => ({ text, type }));
+}
+// JSON answers ({"PERSON": [...]}, [{"type": "PERSON", "name": ...}]), sometimes inside a ```json block.
+const kindOf = (k) => { const u = String(k || "").toUpperCase(); return KIND[u] || KIND[u.replace(/S$/, "")] || KIND[u.replace(/ES$/, "")] || (u === "PEOPLE" ? "PERSON" : null); };
+function jsonNames(raw) {
+  const s = String(raw || ""), a = s.search(/[[{]/), b = Math.max(s.lastIndexOf("}"), s.lastIndexOf("]"));
+  if (a < 0 || b <= a) return null;
+  let v;
+  try { v = JSON.parse(s.slice(a, b + 1)); } catch { return null; }
+  const out = [];
+  const walk = (x, kind) => {
+    if (typeof x === "string") { if (x.trim()) out.push({ text: x.trim(), type: kind || guessType(x.trim()), labeled: !!kind }); return; }
+    if (Array.isArray(x)) { for (const y of x) walk(y, kind); return; }
+    if (!x || typeof x !== "object") return;
+    const k = kindOf(x.type ?? x.kind ?? x.category ?? x.label);
+    const val = x.name ?? x.value ?? x.text ?? x.entity;
+    if (k && typeof val === "string") { if (val.trim()) out.push({ text: val.trim(), type: k, labeled: true }); return; }
+    for (const [key, y] of Object.entries(x)) walk(y, kindOf(key) || kind);
+  };
+  walk(v, null);
+  return out.length ? out : null;
+}
+// Each item also says whether the model labeled it ("PERSON: ...").
+function parseNameLines(raw) {
+  const json = jsonNames(raw);
+  if (json) return json;
   const out = [];
   for (let line of String(raw || "").split("\n")) {
-    line = line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").replace(/^type\s*[:\-–]\s*/i, "").trim();
+    line = line.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").replace(/^type\s*[:\-–]\s*/i, "").trim();
     if (!line || /^(none|n\/a|no (?:names|entities))\.?$/i.test(line)) continue;
     let kind = null, value = line;
     let m = line.match(new RegExp(`^${KIND_RE}\\s*[:\\-–,]\\s*(.+)$`, "i"));
@@ -303,10 +367,17 @@ export function parseNameList(raw) {
     for (let v of value.split(/\s*[|;]\s*/)) {
       v = v.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
       if (!v || /[<>]/.test(v)) continue; // "<name>" echoed from the prompt
-      out.push({ text: v, type: kind || guessType(v) });
+      out.push({ text: v, type: kind || guessType(v), labeled: !!kind });
     }
   }
   return out;
+}
+// The model answered, but with neither a list nor "none" (a refusal, a chat reply, another format): that is not
+// "no names in this text", so the check must count as failed instead of passing everything through.
+export function unreadableNameAnswer(raw, text) {
+  const items = parseNameLines(raw);
+  if (!items.length || items.some((x) => x.labeled)) return false;
+  return !groundSpans(text, items).ok.length;
 }
 
 // The on-device model sometimes returns a near-miss of a name that IS in the text
@@ -366,14 +437,23 @@ const NAME_WORDS = new Set(("will may mark grace bill rose june april august art
   "guy jack jean max lane love field banks bush moss rice bell case cash reed sage wade glen hardy kay mercy trust honor justice " +
   "liberty unity destiny charity patience prudence constance felicity harmony melody trinity haven precious").split(" "));
 export function nameParts(text, spans) {
+  const persons = spans.filter((s) => s.type === "PERSON");
+  const partsOf = (name) => [...new Set(name.split(/[\s,]+/).map((w) => w.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, "")))]
+    .filter((t) => t.length >= 3 && /^[A-Z]/.test(t) && t !== name && !NOT_NAME.has(t) && !COMMON_WORDS.has(t) && !COMMON_CAPS.has(t));
+  // A part that belongs to one person gets that person's placeholder ("Dr. Moreno" = "Rafael Moreno");
+  // a part shared by two people ("Carter" of Helen and Tom Carter) gets its own, because it could be either.
+  const owners = new Map();
+  for (const s of persons) for (const t of partsOf(s.text)) owners.set(t, new Set([...(owners.get(t) || []), s.text]));
   const out = [];
-  for (const s of spans) {
-    if (s.type !== "PERSON") continue;
-    for (const w of s.text.split(/[\s,]+/)) {
-      const t = w.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, "");
-      if (t.length < 3 || !/^[A-Z]/.test(t) || NOT_NAME.has(t) || COMMON_WORDS.has(t) || COMMON_CAPS.has(t) || NAME_WORDS.has(t.toLowerCase())) continue;
-      if (t === s.text || !occursIn(text, t) || out.some((o) => o.text === t)) continue;
-      out.push({ text: t, type: "PERSON", by: s.by || "model" });
+  for (const s of persons) {
+    for (const t of partsOf(s.text)) {
+      if (out.some((o) => o.text === t)) continue;
+      // An English word that is also a name ("Carter", "Hope") is hidden only right after a title or greeting
+      // ("Dear Ms. Carter", "Dear Hope,"), so "Hope you are well" stays readable (seen on a real Mac).
+      const titled = NAME_WORDS.has(t.toLowerCase());
+      if (!spanRegex(t, titled).test(text)) continue;
+      const one = owners.get(t).size === 1;
+      out.push({ text: t, type: "PERSON", by: s.by || "model", ...(titled ? { titled: true } : {}), ...(one ? { sameAs: s.text } : {}) });
     }
   }
   return out;
@@ -415,11 +495,11 @@ export function customSpans(text, groups) {
 // Same value -> same placeholder; [TYPE_n] numbered in reading order; user rules use their own word.
 export function mask(text, spans) {
   const uniq = [];
-  for (const s of spans) if (s?.text && !uniq.some((u) => u.text === s.text && u.label === s.label)) uniq.push(s);
+  for (const s of spans) if (s?.text && !uniq.some((u) => u.text === s.text && u.label === s.label && !u.titled === !s.titled)) uniq.push(s);
   const order = [...uniq].sort((a, b) => (b.label ? 1 : 0) - (a.label ? 1 : 0) || b.text.length - a.text.length);
   const taken = []; // [start, end, span]
   for (const s of order) {
-    for (const m of text.matchAll(spanRegex(s.text))) {
+    for (const m of text.matchAll(spanRegex(s.text, s.titled))) {
       const a = m.index, b = m.index + m[0].length;
       if (!taken.some(([x, y]) => a < y && x < b)) taken.push([a, b, s]);
     }
@@ -432,7 +512,7 @@ export function mask(text, spans) {
   const counters = {};
   // `sameAs`: the user said this text is the same thing as an already hidden value ("Kev" = "Kevin Liu"),
   // so it gets that value's placeholder, and restoring gives the full value.
-  const targetOf = (s) => (s.sameAs ? uniq.find((u) => u.text === s.sameAs && !u.sameAs) : null);
+  const targetOf = (s) => (s.sameAs ? uniq.find((u) => u.text === s.sameAs && !u.sameAs && !u.titled) : null);
   let masked = "", last = 0;
   for (const [a, b, s0] of taken) {
     const s = targetOf(s0) || s0;

@@ -4,6 +4,7 @@ import { appendText, fileKind } from "./filetext.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
+  unreadableNameAnswer,
   alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
   parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes, TOPIC_TYPES,
   listSpans, validLists, parseTable, looksLikeHeader, nameColumn, cleanEntries, codeName, nameClusters, LIST_KINDS, inlineDiff, mergeTopics,
@@ -119,7 +120,7 @@ function setText(value) {
 // One row at a time becomes a small text box. Enter or clicking elsewhere saves, Esc cancels,
 // Shift+Enter adds a line break. Saving rewrites just that part of the text and runs every check again.
 function startRowEdit(cell, r) {
-  if (S.editing) return;
+  if (S.editing || S.instrBusy) return;
   S.editing = { start: r.start, end: r.end };
   const box = el("textarea", { class: "rowedit", rows: "1", "aria-label": "Edit this sentence" });
   box.value = r.orig;
@@ -667,6 +668,15 @@ function renderGate() {
     el("p", { class: "fine" }, `Chrome reports: ${S.device === "unsupported" ? "built-in AI is not supported in this browser" : "the model is unavailable on this device"}.`));
 }
 
+// Everything that must be true to send what is on screen now. The button uses it, and ask()/sendReply() check it
+// again right before sending: the text can change while the instruction is being checked (typing, a dropped
+// file, a row edit), and then the new text has not been checked yet.
+function notReadyToSend() {
+  const n = S.names.state;
+  return !S.text.trim() || !S.task.trim() || n === "running" || n === "waiting" || !navigator.onLine || S.splitError || (needsConfirm() && !S.confirmed);
+}
+const CHANGED = "Your text changed while Cloak was checking it. Press Ask again when the check is done.";
+
 function renderAsk() {
   const btn = $("ask"), note = $("asknote");
   const n = S.names.state;
@@ -678,7 +688,7 @@ function renderAsk() {
   $("confirmtext").textContent = confirm === "foreign"
     ? "Cloak could not check the non-English text. I have hidden every private word in it myself."
     : "The on-device check failed. I have checked the preview myself and hidden every private word.";
-  btn.disabled = S.asking || S.instrBusy || !hasText || !hasTask || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
+  btn.disabled = S.asking || S.instrBusy || notReadyToSend();
   const visible = visibleSuggestions().length;
   const unchecked = n === "skipped" || n === "error";
   const action = "Ask cloud Gemini";
@@ -691,6 +701,7 @@ function renderAsk() {
   else if (!navigator.onLine) note.textContent = "You're offline. Connect to ask the cloud.";
   else if (n === "skipped" || n === "error" || confirm === "foreign") { note.textContent = "Cloak could not check everything. Review the preview before sending."; note.className = "fine center warn"; }
   else note.textContent = `Only step 2 and the instruction are sent — ${S.map.size} value${S.map.size === 1 ? "" : "s"} replaced. The answer is restored here.`;
+  if (S.changedNote && hasText) { note.textContent = CHANGED; note.className = "fine center warn"; }
 }
 
 function renderCopy() {
@@ -701,6 +712,7 @@ function renderCopy() {
 }
 
 function render() {
+  for (const id of ["text", "task", "revise"]) $(id).readOnly = !!S.instrBusy;
   renderDevice();
   renderGate();
   renderTextStep();
@@ -759,6 +771,9 @@ function checkPart(part, onProgress) {
   if (inflight.has(part)) return inflight.get(part);
   const job = (async () => {
     const r = await AI.findNames(part, (...a) => onProgress?.("names", ...a));
+    // A refusal or an answer in another format is not "no names": fail the check so nothing is sent unconfirmed.
+    if ((r.answers || []).some((x) => unreadableNameAnswer(x.raw, x.text)))
+      throw Object.assign(new Error("the on-device AI answered in a way Cloak could not read"), { code: "unreadable answer" });
     const g0 = groundSpans(part, parseNameList(r.raw));
     const g = { ok: g0.ok.filter((x) => !isGeneric(x.text)), invented: g0.invented }; // "The Company" is not a company name
     const repaired = [], fixes = [];
@@ -899,12 +914,19 @@ function failNote(where, e) {
 }
 
 async function ask() {
+  S.changedNote = false;
+  const seq = S.seq;
   if (!(await ensureInstructions())) {
     $("asknote").textContent = "Your instruction could not be checked for names. Try again.";
     $("asknote").className = "fine center warn";
     return;
   }
-  if (S.splitError || (needsConfirm() && !S.confirmed)) { render(); return; }
+  if (seq !== S.seq || notReadyToSend()) {
+    render();
+    S.changedNote = seq !== S.seq;
+    renderAsk();
+    return;
+  }
   const masked = S.masked, task = S.maskedTask.trim();
   S.conv = { key: S.text + SEP + S.task, original: S.text, masked, turns: [{ role: "user", kind: "first", task, text: masked, content: `${task}\n\n---\n${masked}` }] };
   $("result").hidden = false;
@@ -1457,7 +1479,9 @@ addEventListener("paste", (e) => {
 $("revise").addEventListener("input", () => onInputChange("revise"));
 const sendReply = async () => {
   if ($("revisebtn").disabled) return;
+  const seq = S.seq;
   if (!(await ensureInstructions())) { $("revisenote").textContent = "Your message could not be checked for names. Try again."; return; }
+  if (seq !== S.seq) { render(); $("revisenote").textContent = "Your message changed while Cloak was checking it. Press Send again."; return; }
   if (S.splitError || (needsConfirm() && !S.confirmed)) { render(); return; }
   reply("follow", S.maskedRevise, S.revise);
 };

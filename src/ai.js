@@ -7,6 +7,7 @@ import { initializeApp } from "firebase/app";
 import { initializeAppCheck, CustomProvider } from "firebase/app-check";
 import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode } from "firebase/ai";
 import { getRemoteConfig, fetchAndActivate, getValue } from "firebase/remote-config";
+import { splitChunks } from "./redact.js";
 
 const EN = [{ type: "text", languages: ["en"] }];
 const EN_IMAGE = [...EN, { type: "image" }];
@@ -192,20 +193,7 @@ export function warmUp() {
   return onDevice(() => localModel().generateContent("Reply with the single word OK."));
 }
 
-function chunks(text) {
-  const max = Number(cfg("chunk_chars")) || 1800;
-  if (text.length <= max) return [text];
-  const out = [];
-  let cur = "";
-  for (const part of text.split(/(\n\s*\n)/)) {
-    if ((cur + part).length > max && cur) { out.push(cur); cur = ""; }
-    if (part.length > max) {
-      for (let i = 0; i < part.length; i += max) out.push(part.slice(i, i + max));
-    } else cur += part;
-  }
-  if (cur.trim()) out.push(cur);
-  return out;
-}
+const chunks = (text) => splitChunks(text, cfg("chunk_chars"));
 
 // Results per chunk of text (one cache per prompt), so editing one paragraph of a long letter only re-checks
 // that chunk (on a real M1 Mac each 1,800-character chunk takes about 8 s for names).
@@ -225,6 +213,7 @@ async function runChunks(promptKey, text, onChunk) {
   const todo = parts.filter((p) => !chunkCache.has(p)).length;
   onChunk?.(0, todo, parts.length, null);
   let raw = "", source = "on_device", ms = 0, done = 0;
+  const answers = []; // per chunk, so the caller can tell "no names" from an answer it cannot read
   for (const part of parts) {
     let hit = chunkCache.get(part);
     if (!hit) {
@@ -237,9 +226,10 @@ async function runChunks(promptKey, text, onChunk) {
       onChunk?.(++done, todo, parts.length, hit.ms);
     }
     raw += hit.raw + "\n";
+    answers.push({ text: part, raw: hit.raw });
     source = hit.source || source;
   }
-  return { raw, ms, source, chunks: parts.length, checked: todo };
+  return { raw, ms, source, chunks: parts.length, checked: todo, answers };
 }
 
 /** Cloud only. Receives the placeholder text, never the original. */
