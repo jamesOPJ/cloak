@@ -27,7 +27,9 @@ The split between on-device and cloud is the privacy boundary, not a fallback:
 | Put the real values back | **On device** (plain code) | — | — |
 
 - **Remote Config** holds the on-device prompts (`names_prompt`, `topics_prompt`, `ocr_prompt`), the cloud system instruction
-  (`cloud_system`) and the cloud model (`cloud_model`), so they can be tuned without shipping a new build.
+  (`cloud_system`) and the cloud model (`cloud_model`), so they can be tuned without shipping a new build. The published
+  template is [`remoteconfig.template.json`](remoteconfig.template.json); a remote value that would switch a protection
+  off (an on-device prompt without `{text}`) is ignored and the built-in value is used.
 - **App Check** protects the cloud calls (debug provider for this submission, as allowed by the rules).
 - If this computer cannot run Gemini Nano, Cloak stays locked and sends nothing: there is no "half-protected" mode.
   Gemini Nano is only downloaded after the user agrees (size, time and disk space are shown first).

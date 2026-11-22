@@ -77,10 +77,19 @@ export function init() {
 }
 
 export const configSource = () => rcStatus;
+// A remote value that would switch a protection off is ignored and the built-in value is used instead:
+// an on-device prompt without {text} never shows the model the text (so it finds no names at all).
+const VALID = {
+  names_prompt: (v) => v.includes("{text}"),
+  topics_prompt: (v) => v.includes("{text}"),
+  chunk_chars: (v) => Number(v) >= 300,
+  ocr_strip: (v) => v === "whole" || Number(v) > 0,
+};
+export const validConfig = (key, v) => !!v && (!VALID[key] || VALID[key](v));
 function cfg(key) {
   try {
     const v = rc ? getValue(rc, key).asString() : "";
-    return v || DEFAULTS[key];
+    return validConfig(key, v) ? v : DEFAULTS[key];
   } catch {
     return DEFAULTS[key];
   }

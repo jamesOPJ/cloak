@@ -2,6 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as R from "../src/redact.js";
+import { DEFAULTS, validConfig } from "../src/ai.js";
+import { readFileSync } from "node:fs";
 
 const hide = (text, modelRaw) => {
   const g = R.groundSpans(text, R.parseNameList(modelRaw)).ok;
@@ -80,4 +82,24 @@ test("F004: an answer that is neither a list nor 'none' counts as a failed check
   assert.equal(R.unreadableNameAnswer("PERSON: Daniel Okafor", text), false);
   assert.equal(R.unreadableNameAnswer("Daniel Okafor\nMargaret Chen", text), false, "plain names that are in the text are fine");
   assert.equal(R.unreadableNameAnswer("PERSON: Marvin Okafor", text), false, "a labeled near-miss is repaired elsewhere, not a format problem");
+});
+
+// F012: Remote Config could switch name finding off (a prompt without {text}) or hang the page (chunk_chars -1).
+test("F012: a Remote Config value that would switch off a protection is ignored", () => {
+  assert.equal(validConfig("names_prompt", "List every name."), false);
+  assert.equal(validConfig("names_prompt", DEFAULTS.names_prompt), true);
+  assert.equal(validConfig("topics_prompt", "Find topics."), false);
+  assert.equal(validConfig("chunk_chars", "-1"), false);
+  assert.equal(validConfig("chunk_chars", "abc"), false);
+  assert.equal(validConfig("chunk_chars", "1800"), true);
+  assert.equal(validConfig("ocr_strip", "whole"), true);
+  assert.equal(validConfig("cloud_model", ""), false);
+  assert.equal(validConfig("cloud_model", "gemini-3.5-flash-lite"), true);
+});
+
+// F011: README says Remote Config holds the prompts and the model; the published template must match the code.
+test("F011: the Remote Config template holds exactly the built-in values", () => {
+  const t = JSON.parse(readFileSync(new URL("../remoteconfig.template.json", import.meta.url), "utf8"));
+  const published = Object.fromEntries(Object.entries(t.parameters).map(([k, v]) => [k, v.defaultValue.value]));
+  assert.deepEqual(published, Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, String(v)])));
 });

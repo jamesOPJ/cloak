@@ -1,0 +1,53 @@
+{
+  "parameters": {
+    "names_prompt": {
+      "defaultValue": {
+        "value": "List every person's name, company or organization name, and street address in the text below.\nWrite one item per line, starting with its kind, exactly like this:\nPERSON: <name>\nORG: <name>\nADDRESS: <address>\nCopy each name exactly as written in the text. Do not list job titles, departments or generic words. Output only the list.\n\nTEXT:\n{text}"
+      },
+      "valueType": "STRING",
+      "description": "On-device (Gemini Nano): find people, organizations and addresses. Must contain {text}."
+    },
+    "topics_prompt": {
+      "defaultValue": {
+        "value": "Find every phrase in the text below that reveals one of these private topics:\nHEALTH: illnesses, diagnoses, symptoms, medicines, treatments, disabilities, pregnancy, medical leave, test results.\nLEGAL: lawsuits, legal disputes, arrests, crimes, court cases, settlements, investigations.\nDEAL: mergers, acquisitions, layoffs, unannounced results or other non-public business plans.\nPRIVATE: religion, sexual orientation, political views, immigration status, union membership.\nWrite one line for EACH phrase, with its kind and the exact words from the text (at most six words):\nHEALTH: <exact words>\nThe same kind can appear on many lines: if the text mentions three health details, write three HEALTH lines.\nIf there are none, write NONE. Output only the lines.\n\nTEXT:\n{text}"
+      },
+      "valueType": "STRING",
+      "description": "On-device (Gemini Nano): find sensitive-topic phrases. Must contain {text}."
+    },
+    "cloud_system": {
+      "defaultValue": {
+        "value": "The user's text contains placeholders such as [PERSON_1], [ORG_2], [MONEY_1] or [EMAIL_1]. Each one stands for a real value that was hidden for privacy. Treat placeholders as the real values. Whenever you refer to one, write the placeholder exactly as given, including the square brackets and number. Never replace a placeholder with an invented name, number or address. Do not mention that placeholders exist. Unless the user asks you to summarize, shorten or reply, keep every fact, number and placeholder from the text in your answer."
+      },
+      "valueType": "STRING",
+      "description": "Cloud Gemini system instruction: keep placeholders exactly as given."
+    },
+    "ocr_prompt": {
+      "defaultValue": {
+        "value": "Copy all the text in this image exactly as written, from top to bottom.\nKeep every name, number, email address and punctuation mark exactly as it appears.\nWrite each paragraph on one line. Keep short lines such as addresses, list items, table rows and signatures on their own lines.\nDo not translate, summarize, correct or add anything. If the image has no text, write NONE.\nOutput only the text."
+      },
+      "valueType": "STRING",
+      "description": "On-device (Gemini Nano): read the text in a picture or scanned page."
+    },
+    "ocr_strip": {
+      "defaultValue": {
+        "value": "0.75"
+      },
+      "valueType": "STRING",
+      "description": "How a picture is cut before Nano reads it: 'whole' or strip height as a share of the width."
+    },
+    "cloud_model": {
+      "defaultValue": {
+        "value": "gemini-3.5-flash-lite"
+      },
+      "valueType": "STRING",
+      "description": "Cloud Gemini model name."
+    },
+    "chunk_chars": {
+      "defaultValue": {
+        "value": "1800"
+      },
+      "valueType": "NUMBER",
+      "description": "Longest piece of text given to the on-device model at once (characters, at least 300)."
+    }
+  }
+}
