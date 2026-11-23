@@ -449,7 +449,8 @@ export function unreadableNameAnswer(raw, text) {
   if (items.some((x) => x.labeled)) return false;
   return !groundSpans(text, items).ok.length;
 }
-const NONE_LINE = /^(?:none|n\/a|no (?:names|entities|clues?))\.?$/i;
+// "NONE" in any wording a small model uses: "None found.", "No names found.", "There are no names in this text.", "N/A"
+const NONE_LINE = /^(?:none\b|n\/a\b|nothing\b|no\b|there (?:are|is|were|was) no\b)/i;
 const answerLines = (raw) => String(raw || "").split("\n")
   .map((l) => l.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean);
 

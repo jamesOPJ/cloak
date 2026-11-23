@@ -226,3 +226,9 @@ test("F023: accented names are found from a plain-spelled answer and flagged by 
   const s2 = R.suggestions("Ask Zoë Müller and Søren Ødegaard.");
   assert.ok(s2.includes("Zoë Müller") && s2.includes("Søren Ødegaard"), JSON.stringify(s2));
 });
+// Mac test 11-23: a short follow-up ("what can i do") got an answer Cloak could not read and the chat was stuck.
+test("answers that say 'no names' in words count as NONE", () => {
+  for (const raw of ["There are no names in this text.", "No names found.", "None found.", "No person, company or address.", "Nothing to list.", "N/A"])
+    assert.equal(R.unreadableNameAnswer(raw, "what can i do"), false, raw);
+  assert.equal(R.unreadableNameAnswer("There are no names. PERSON: Bob", "ask Bob"), false, "a labeled line still counts");
+});

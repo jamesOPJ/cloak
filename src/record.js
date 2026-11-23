@@ -26,6 +26,7 @@ export function buildRecord(conv, meta) {
     kinds: placeholders.length ? describeDropped(placeholders) : "",
     checks: meta.checks || [],
     asIs: meta.asIs || 0, // details the author chose to send as written (possible names, kept topics/clues, shown values)
+    unchecked: meta.unchecked || 0, // messages sent as written after the on-device check failed (the author read them)
     turns,
   };
 }
@@ -35,7 +36,8 @@ export function disclosure(r) {
   const hid = r.hidden
     ? `Cloak replaced ${r.hidden} private detail${r.hidden === 1 ? "" : "s"} on this computer with placeholders (${r.kinds}), using Gemini Nano in Chrome and fixed rules`
     : "Cloak checked the text on this computer with Gemini Nano in Chrome and fixed rules";
-  const asIs = r.asIs ? ` ${r.asIs} detail${r.asIs === 1 ? "" : "s"} the author chose to leave visible ${r.asIs === 1 ? "was" : "were"} sent as written.` : "";
+  const asIs = (r.asIs ? ` ${r.asIs} detail${r.asIs === 1 ? "" : "s"} the author chose to leave visible ${r.asIs === 1 ? "was" : "were"} sent as written.` : "") +
+    (r.unchecked ? ` ${r.unchecked} message${r.unchecked === 1 ? "" : "s"} could not be checked on this computer and ${r.unchecked === 1 ? "was" : "were"} sent after the author read ${r.unchecked === 1 ? "it" : "them"}.` : "");
   return `AI use: drafted with the help of Google Gemini (${r.cloudModel}, cloud) through Cloak ${r.version} on ${when(r.started)}. ` +
     `Before anything was sent, ${hid}; the real values of the replaced details never left this computer.${asIs} ` +
     `The answer${r.answers === 1 ? " was" : "s were"} restored on this computer and reviewed by the author before use.`;
@@ -64,6 +66,7 @@ ${row("On-device model (finding private details)", "Gemini Nano in Chrome, throu
 ${row("Messages sent / answers received", `${r.messages} / ${r.answers}`)}
 ${row("Private details replaced before sending", r.hidden ? `${r.hidden} (${r.kinds})` : "none found")}
 ${row("Details left visible by the author's choice", r.asIs ? String(r.asIs) : "none")}
+${row("Messages sent after the on-device check failed (read by the author)", r.unchecked ? String(r.unchecked) : "none")}
 ${r.checks.map((c) => row(c[0], c[1])).join("\n")}
 </table>
 <h2>Disclosure</h2><p class="disc">${esc(disclosure(r))}</p>

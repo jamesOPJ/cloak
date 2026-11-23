@@ -32,6 +32,7 @@ const S = {
   text: "", task: "", revise: "", taskMode: "custom", doc: SEP + SEP, maskedTask: "", maskedRevise: "", saved: [],
   conv: null, // { key, original, masked, versions: [{ raw, map, noRestore, sent, ms, source }], cur } // no built-in instructions: the user writes (and can save) their own
   rule: [], model: [], repair: [], user: [],
+  instrOk: new Set(), instrFailAck: null, instrErr: null, // messages sent as written after their check failed (author read them)
   clues: [], clueState: "idle", clueFor: null, clueMs: 0, clueError: null, // indirect clues, checked on this computer on request (clueFor = the hidden text checked)
   groups: [], custom: [], noRestore: new Set(),
   revealed: new Set(),
@@ -843,8 +844,9 @@ function checkPart(part, onProgress) {
   const job = (async () => {
     const r = await AI.findNames(part, (...a) => onProgress?.("names", ...a));
     // A refusal or an answer in another format is not "no names": fail the check so nothing is sent unconfirmed.
-    if ((r.answers || []).some((x) => unreadableNameAnswer(x.raw, x.text)))
-      throw Object.assign(new Error("the on-device AI answered in a way Cloak could not read"), { code: "unreadable answer" });
+    const bad = (r.answers || []).find((x) => unreadableNameAnswer(x.raw, x.text));
+    if (bad) throw Object.assign(new Error("the on-device AI answered in a way Cloak could not read"),
+      { code: "unreadable answer", said: String(bad.raw || "").replace(/\s+/g, " ").trim().slice(0, 120) });
     const g0 = groundSpans(part, parseNameList(r.raw));
     const g = { ok: g0.ok.filter((x) => !isGeneric(x.text)), invented: g0.invented }; // "The Company" is not a company name
     const repaired = [], fixes = [];
@@ -940,14 +942,32 @@ async function runNames() {
 }
 
 // Before sending: make sure the instructions were checked too (usually already done in the background).
+// Parts the author read and chose to send although the on-device check failed (see uncheckedGate).
+const instrUnchecked = () => instrParts().filter((p) => !nameCache.has(p) && !S.instrOk.has(p));
 async function ensureInstructions() {
-  if (!instrParts().some((p) => !nameCache.has(p))) return true;
+  if (!instrUnchecked().length) return true;
   S.instrBusy = true;
+  S.instrErr = null;
   render();
-  try { await checkInstructions(); } catch { /* the gate below decides */ }
+  try { await checkInstructions(); } catch (e) { S.instrErr = e; }
   S.instrBusy = false;
   render();
-  return !instrParts().some((p) => !nameCache.has(p));
+  return !instrUnchecked().length;
+}
+// The check of your instruction or message failed (the on-device AI did not answer in a way Cloak can read).
+// No dead end: the first press says so; pressing again sends it as written, and the AI use record counts it.
+function uncheckedGate(where, label) {
+  const failed = instrUnchecked(), sig = failed.join(SEP);
+  if (S.instrFailAck === sig) {
+    failed.forEach((p) => S.instrOk.add(p));
+    S.instrFailAck = null;
+    return true;
+  }
+  S.instrFailAck = sig;
+  const said = S.instrErr?.said ? ` (it answered: “${S.instrErr.said}”)` : "";
+  where.textContent = `Your ${label} could not be checked for names on this computer${said}. Read it yourself, then press again to send it as written.`;
+  where.className = where.id === "asknote" ? "fine center warn" : "fine warn";
+  return false;
 }
 
 // ---------- cloud ----------
@@ -991,7 +1011,7 @@ function checksForRecord() {
   if (needsConfirm() === "foreign") out.push(["Non-English text", "could not be checked; the author hid it or confirmed before sending"]);
   return out;
 }
-const recordMeta = () => ({ version: chrome.runtime.getManifest().version, cloudModel: AI.cloudModelName(), checks: S.conv?.checks || [], asIs: S.conv?.asIs?.size || 0 });
+const recordMeta = () => ({ version: chrome.runtime.getManifest().version, cloudModel: AI.cloudModelName(), checks: S.conv?.checks || [], asIs: S.conv?.asIs?.size || 0, unchecked: S.conv?.unchecked || 0 });
 // Details the author knowingly sent as written: possible names, kept topics and clues, values shown on purpose.
 function sentAsIs(masked) {
   return [...visibleSuggestions().filter((t) => occursIn(masked, t)), ...visibleTopics().map((t) => t.text).filter((t) => occursIn(masked, t)),
@@ -1019,11 +1039,7 @@ function failNote(where, e) {
 async function ask() {
   S.changedNote = false;
   const seq = S.seq;
-  if (!(await ensureInstructions())) {
-    $("asknote").textContent = "Your instruction could not be checked for names. Try again.";
-    $("asknote").className = "fine center warn";
-    return;
-  }
+  if (!(await ensureInstructions()) && !uncheckedGate($("asknote"), "instruction")) return;
   if (seq !== S.seq || notReadyToSend()) {
     render();
     S.changedNote = seq !== S.seq;
@@ -1034,7 +1050,7 @@ async function ask() {
   if (gate && S.sugAck !== gate) { S.sugAck = gate; renderAsk(); return; }
   const masked = S.masked, task = S.maskedTask.trim();
   S.conv = { key: S.text + SEP + S.task, original: S.text, masked, assign: new Map(S.assign), allMap: new Map(S.map), checks: checksForRecord(),
-    asIs: new Set(sentAsIs(`${task}\n${masked}`)),
+    asIs: new Set(sentAsIs(`${task}\n${masked}`)), unchecked: S.instrOk.has(S.task) ? 1 : 0,
     turns: [{ role: "user", kind: "first", at: Date.now(), task, text: masked, content: `${task}\n\n---\n${masked}` }] };
   $("result").hidden = false;
   try {
@@ -1054,6 +1070,7 @@ async function reply(kind, masked, original) {
   if (!c || !convFresh() || !masked.trim()) return;
   c.turns.push({ role: "user", kind, at: Date.now(), content: masked.trim(), original });
   for (const t of sentAsIs(masked)) c.asIs.add(t);
+  if (S.instrOk.has(original)) c.unchecked = (c.unchecked || 0) + 1;
   c.assign = new Map(S.assign); // the numbers this message was sent with stay fixed for the rest of the conversation
   if (kind === "follow") { $("revise").value = ""; onInputChange("revise"); } // the message is now part of the conversation
   $("revisenote").textContent = "";
@@ -1604,7 +1621,7 @@ $("revise").addEventListener("input", () => onInputChange("revise"));
 const sendReply = async () => {
   if ($("revisebtn").disabled) return;
   const seq = S.seq;
-  if (!(await ensureInstructions())) { $("revisenote").textContent = "Your message could not be checked for names. Try again."; return; }
+  if (!(await ensureInstructions()) && !uncheckedGate($("revisenote"), "message")) return;
   if (seq !== S.seq) { render(); $("revisenote").textContent = "Your message changed while Cloak was checking it. Press Send again."; return; }
   if (S.splitError || (needsConfirm() && !S.confirmed)) { render(); return; }
   const gate = replyGate();
