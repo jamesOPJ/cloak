@@ -776,6 +776,45 @@ try {
       : fail(`AI use record: shown=${shown} ok=${ok} leaked=${inRecord.join(" ; ")}`);
   }
 
+  // Right-click "Hide private data with Cloak": the service worker puts the selected text in Chrome's memory
+  // (storage.session) and tells an open Cloak tab; a new Cloak tab takes it when it starts. Tested from extension
+  // pages (a native context menu can't be clicked headless, and an idle service worker may not be running).
+  {
+    const menu = await page.evaluate(() => new Promise((r) => chrome.contextMenus.update("cloak-hide-selection", {}, () => r(!chrome.runtime.lastError))));
+    menu ? pass("the right-click item exists") : fail("no right-click item");
+    const PICK = "Dear Ms. Alvarez,\nyour refund of $310 is approved.\nKind regards";
+    const open = async () => {
+      const p = await browser.newPage();
+      if (useFake) await p.evaluateOnNewDocument(fakeLanguageModel, FAKE_ANSWERS, SAMPLES, "available");
+      await p.goto(`chrome-extension://${id}/panel.html`);
+      return p;
+    };
+    const stash = (where, notify) => where.evaluate((t, n) => chrome.storage.session.set({ incoming: { text: t, from: "mail.example.com", at: Date.now() } })
+      .then(() => n && chrome.runtime.sendMessage({ type: "cloak:incoming" }).catch(() => {})), PICK, notify);
+    // a Cloak tab with text is open: it asks first
+    const helper = await open();
+    const before = await page.evaluate(() => document.getElementById("text").value);
+    await stash(helper, true);
+    await page.bringToFront();
+    await wait(() => !document.getElementById("incoming").hidden, null, 20000);
+    const banner = await page.evaluate(() => document.getElementById("incominginfo").textContent);
+    const unchanged = (await page.evaluate(() => document.getElementById("text").value)) === before;
+    (/mail\.example\.com/.test(banner) && unchanged) ? pass(`text from another page waits for a choice: "${banner}"`) : fail(`incoming banner: ${banner} unchanged=${unchanged}`);
+    await page.evaluate(() => document.getElementById("incadd").click());
+    const added = await page.evaluate(() => document.getElementById("text").value);
+    (added.startsWith(before.trim()) && added.endsWith(PICK)) ? pass("'Add below' keeps the text and adds the new one with its line breaks") : fail(`add below: ${JSON.stringify(added.slice(-80))}`);
+    const left = await page.evaluate(() => chrome.storage.session.get("incoming"));
+    !left.incoming ? pass("the handed-over text is deleted from Chrome's memory once taken") : fail("incoming text left in storage.session");
+    await helper.close();
+    // no Cloak tab open yet: the new tab takes it straight into step 1
+    await stash(page, false);
+    const fresh = await open();
+    await fresh.waitForFunction((t) => document.getElementById("text").value === t, { timeout: 20000 }, PICK).then(
+      () => pass("a new Cloak tab opens with the right-clicked text in step 1"), () => fail("new Cloak tab did not take the text"));
+    await fresh.close();
+    await page.bringToFront();
+  }
+
   // Indirect clues: Gemini Nano checks the hidden version on this computer; nothing goes to the network; Hide works.
   const CLUE_TEXT = "Hi team, Dr. Selma Ortiz, the only pediatric cardiologist at Bayview Children's Clinic, will be out for two weeks after her car accident on Route 9 last Friday. Please cover her clinic hours.";
   const CLUES = ["the only pediatric cardiologist", "her car accident on Route 9 last Friday"];

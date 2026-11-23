@@ -413,6 +413,8 @@ body.dropping .dropzone { display: grid; animation: arrive-card .15s ease-out; }
 .dropinfo { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; margin: 0 0 10px;
   padding: 10px 12px; border: 1px solid var(--line); background: var(--card); border-radius: 8px; font-size: 13.5px; }
 .gbody a { color: var(--focus); }
+.incoming { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 8px;
+  padding: 8px 12px; border: 1px solid var(--amber); border-radius: var(--radius); background: var(--amber-soft); }
 .recordrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 2px 0 12px; }
 .secretwarn { margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--amber); border-radius: 8px; font-size: 13.5px; }
 .dropinfo details { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink); margin: 0; }

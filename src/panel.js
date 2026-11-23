@@ -1828,6 +1828,33 @@ $("hidechip").addEventListener("click", () => {
   chipSel = null;
   openMenu(text, range.getBoundingClientRect() || rect, range);
 });
+// ---------- text sent from another page (right-click "Hide private data with Cloak") ----------
+// Chrome keeps it in memory only (storage.session, gone when Chrome closes); Cloak takes it once and deletes it.
+// If there is already text (or a conversation) here, nothing is replaced until you choose.
+let incoming = null;
+async function takeIncoming() {
+  let got;
+  try { got = (await chrome.storage.session.get("incoming")).incoming; } catch { return; }
+  if (!got?.text?.trim()) return;
+  await chrome.storage.session.remove("incoming");
+  if (!S.text.trim() && !S.conv) { useIncoming("replace", got); return; }
+  incoming = got;
+  $("incominginfo").textContent = `Text from ${got.from || "another page"} (${got.text.length.toLocaleString("en-US")} characters). ` +
+    `Your current text${S.conv ? " and conversation stay" : " stays"} until you choose.`;
+  $("incoming").hidden = false;
+  $("incoming").scrollIntoView({ block: "nearest" });
+}
+function useIncoming(how, got = incoming) {
+  $("incoming").hidden = true;
+  incoming = null;
+  if (!got || how === "ignore") return;
+  setText(how === "add" ? appendText(S.text, got.text) : got.text);
+}
+$("increplace").addEventListener("click", () => useIncoming("replace"));
+$("incadd").addEventListener("click", () => useIncoming("add"));
+$("incignore").addEventListener("click", () => useIncoming("ignore"));
+chrome.runtime.onMessage.addListener((m) => { if (m?.type === "cloak:incoming") takeIncoming(); });
+
 const net = () => { $("net").textContent = navigator.onLine ? "" : "Offline"; render(); };
 addEventListener("online", net);
 addEventListener("offline", net);
@@ -1844,3 +1871,4 @@ if (PREVIEW) {
   refreshDevice();
 }
 loadRules();
+takeIncoming();

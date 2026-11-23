@@ -31,6 +31,11 @@
 <main>
   <section class="step" id="step1">
     <label for="text" class="label"><b>1</b> Your text <span class="fine">paste it, or open a PDF or picture · stays on this computer</span></label>
+    <!-- text sent from another page with the right-click menu while there is already text here: you choose -->
+    <div id="incoming" class="incoming" hidden>
+      <span id="incominginfo" class="fine"></span>
+      <span class="tbbtns"><button id="increplace" class="primary small">Replace your text</button><button id="incadd" class="ghost small">Add below</button><button id="incignore" class="ghost small">Ignore</button></span>
+    </div>
     <textarea id="text" placeholder="Paste an email, note or ticket. You can also drop a PDF or a picture here, or paste a screenshot."></textarea>
     <!-- once there is text, step 1 folds into this bar: the text is edited right in the comparison below -->
     <div id="textbar" class="textbar" hidden>

@@ -63,6 +63,9 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
   "her car accident on Route 9 last Friday" can still tell a reader who it is. Press **Check on this computer**:
   Gemini Nano reads the hidden version and lists such details under To check, marked in the preview; you decide what
   to hide. This runs on the device on purpose: asking the cloud would send the very clues it looks for.
+- **Right-click in any page**: select text in your webmail or any page, right-click, **Hide private data with Cloak**:
+  Cloak opens with that text in step 1 (line breaks kept). If Cloak already has text, it asks first: replace, add
+  below, or ignore. The text is handed over in Chrome's memory only (`chrome.storage.session`) and deleted once taken.
 - **Side-by-side check, sentence by sentence**: your text on the left, exactly what the cloud will receive on the
   right. Click any sentence on the left to edit it in place.
 - **Hidden items panel**: everything hidden, grouped by kind, with search and sort; a "To check" list of possible
@@ -89,6 +92,9 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
   "Ask again, keep everything"; text Cloak cannot check (non-English) must be confirmed before sending; words that
   still look like names must be hidden or sent with a second press; an answer that puts back one of your passwords,
   keys or account numbers says so.
+- **Permissions**: `activeTab` + `scripting` only to read the text you right-clicked, `contextMenus` for that menu
+  item, `storage` for your rules and lists, `clipboardWrite` for Copy. No host permissions: Cloak cannot read any page
+  on its own.
 - Your text is never stored. Only your rules, lists and saved instructions are kept, in `chrome.storage.local`.
 
 ## Try it (judges)
