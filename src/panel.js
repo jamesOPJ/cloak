@@ -586,7 +586,7 @@ function renderChecks() {
   for (const g of validGroups(S.groups)) {
     const k = mixedNames(g);
     if (k && g.words.some((w) => occursIn(S.doc, w)))
-      add("warn", "Rule warning:", `“${g.replace}” stands for ${k} different names`, MIXED_HELP,
+      add("warn", "Rule warning:", `“${g.replace}” stands for ${k} different ${mixedKind(g)}`, MIXED_HELP,
         el("button", { class: "ghost", onclick: () => ruleToList(S.groups.findIndex((x) => String(x.replace || "").trim() === g.replace)) }, "Make it a list"));
   }
   {
@@ -1264,6 +1264,9 @@ function ruleProblem(g) {
   if (/\[\s*[A-Za-z]+_\d+\s*\]/.test(g.replace)) return "Pick a replacement that doesn't look like [PERSON_1].";
   if (!g.words.filter((w) => w.length >= 2).length) return "Add at least one word (2+ characters) to replace.";
   if (g.words.some((w) => w.toLowerCase() === g.replace.trim().toLowerCase())) return "The replacement can't be one of the words it replaces.";
+  // the answer is restored by finding the replacement word: "test" would also turn back wherever the AI writes "test"
+  if (g.restore !== false && /^\p{Ll}+$/u.test(g.replace.trim()))
+    return `The AI may also write “${g.replace.trim()}” as an ordinary word, and the answer would turn that back too. Pick something unusual, such as Client A.`;
   return "";
 }
 function renderRules() {
@@ -1275,7 +1278,7 @@ function renderRules() {
     const err = el("p", { class: "fine warn r-err" }, ruleProblem(g));
     const mixText = el("span", {});
     const mix = el("p", { class: "fine warn r-warn" }, mixText, el("button", { class: "ghost small r-tolist", onclick: () => ruleToList(i) }, "Make it a list"));
-    const showMix = () => { const k = mixedNames(g); mix.hidden = !k; mixText.textContent = k ? `These look like ${k} different names. ${MIXED_HELP}` : ""; };
+    const showMix = () => { const k = mixedNames(g); mix.hidden = !k; mixText.textContent = k ? `These look like ${k} different ${mixedKind(g)}. ${MIXED_HELP}` : ""; };
     showMix();
     const update = () => { err.textContent = ruleProblem(g); showMix(); $("rulesbtn").textContent = validGroups(S.groups).length ? `Your rules (${validGroups(S.groups).length})` : "Your rules"; saveRules(); onInputChange(); };
     list.append(el("div", { class: "rule" },
@@ -1309,8 +1312,10 @@ function openRulesWith() {
 const MIXED_HELP = "They all become one word, so the answer can't tell them apart, and only the first one is put back. Use a list: each entry gets its own placeholder.";
 function mixedNames(g) {
   const n = nameClusters(g.words || []).length;
-  return n >= 3 ? n : 0;
+  return n >= 2 ? n : 0;
 }
+// "names" when every word starts with a capital (Grace Liu, Daniel Okafor), otherwise "words" (reach, reduces)
+const mixedKind = (g) => ((g.words || []).every((w) => /^\p{Lu}/u.test(w)) ? "names" : "words");
 let listSaveTimer;
 // Structural changes (add, delete, convert, switch) are saved at once; typing is saved 300 ms after the last key.
 function saveLists(now = true) {
@@ -1321,7 +1326,7 @@ function saveLists(now = true) {
 function ruleToList(i) {
   const g = S.groups[i];
   if (!g) return;
-  const kinds = g.words.map((w) => guessType(w));
+  const kinds = g.words.map((w) => (/^\p{Lu}/u.test(w) ? guessType(w) : "HIDDEN")); // "reach" is not a person
   const kind = kinds.filter((k) => k === "PERSON").length * 2 >= kinds.length ? "people" : kinds.filter((k) => k === "ORG").length * 2 >= kinds.length ? "companies" : "other";
   S.lists.push({ name: g.replace, kind, entries: cleanEntries(g.words), stable: false, prefix: LIST_KINDS[kind].prefix });
   S.groups.splice(i, 1);

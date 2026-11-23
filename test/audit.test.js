@@ -262,3 +262,21 @@ test("F031: full-width symbols in emails, phones, cards and IBANs become plain, 
   assert.ok(types("IBAN ＤＥ８９　３７０４　００４４　０５３２　０１３０　００").includes("ACCOUNT"));
   assert.equal(R.cleanInput("　　第一段：客戶（王先生）．請回覆！"), "　　第一段：客戶（王先生）．請回覆！", "CJK indents and punctuation stay");
 });
+// A list name whose first or last name is also an everyday word ("Grace", "Will", "Brown"): alone, it was never
+// hidden ("Dear Grace,"), because "grace period" or "Will you…" must stay. Now, when the full name is in the text,
+// the part is hidden where it does not start a sentence, and alone on its line (a signature).
+test("list names that are also words: hidden after a word or a comma and on their own line, not at a sentence start", () => {
+  const lists = [{ name: "Clients", kind: "people", entries: ["Grace Liu", "Will Brown", "May Chen"], stable: false }];
+  const text = "Grace Liu signed. Dear Grace, thanks. Grace period ends Friday.\nWill Brown called Mr. Brown back. Will you reply?\nMay Chen starts in May.\nBest,\nGrace";
+  const m = R.mask(text, R.listSpans(text, lists));
+  assert.equal(m.masked, "[PERSON_1] signed. Dear [PERSON_1], thanks. Grace period ends Friday.\n[PERSON_2] called Mr. [PERSON_2] back. Will you reply?\n[PERSON_3] starts in May.\nBest,\n[PERSON_1]");
+  // without the full name in the text, an everyday word is left alone
+  const t2 = "Dear Grace, the grace period ends Friday.";
+  assert.equal(R.mask(t2, R.listSpans(t2, lists)).masked, t2);
+});
+test("list names that are also words: stable code names too, and the answer gets the right person back", () => {
+  const text = "Grace Liu signed.\nThanks,\nGrace";
+  const m = R.mask(text, R.listSpans(text, [{ name: "Staff", kind: "people", entries: ["Grace Liu"], stable: true, prefix: "Person" }]));
+  assert.equal(m.masked, "Person-001 signed.\nThanks,\nPerson-001");
+  assert.equal(R.unmask("Reply to Person-001.", m.map, m.noRestore), "Reply to Grace Liu.");
+});

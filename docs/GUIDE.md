@@ -105,9 +105,15 @@ Click an item to jump to it in the text.
 **Hide more yourself**:
 
 - **Your rules**: always replace a word with your own, for example *Acme Corp, Acme* → *Client A*.
-  Choose whether the answer shows the original again.
-- **Lists**: paste a column of names from Excel or Google Sheets, or open a CSV file. Every entry gets its own
-  label (or a stable code name such as *Employee-017*), and parts of a name ("Yi-Wen") are hidden too.
+  Choose whether the answer shows the original again. One rule is for one thing written in different ways: every
+  word in it comes back as the same word. Pick a replacement the AI would not write by itself (*Client A*, not
+  *test*), because the answer is restored by finding that word.
+- **Lists**: for many different people or companies, such as a client list. Paste a column of names from Excel or
+  Google Sheets, or open a CSV file. Every entry gets its own label (or a stable code name such as
+  *Employee-017*), so the answer puts back exactly the right one. Parts of a name ("Yi-Wen") are hidden too; a
+  part that is also an everyday word ("Grace" in *Grace Liu*) is hidden after *Dear*, *Hi* or a comma and on a
+  signature line, but not at the start of a sentence ("Grace period ends Friday" stays).
+  If a rule holds several different names or words, Cloak offers **Make it a list**.
 
 Rules and lists are saved in Chrome on your computer, never sent anywhere.
 

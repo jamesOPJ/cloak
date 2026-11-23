@@ -267,9 +267,17 @@ export function ruleSpans(text) {
 // A span only counts where it stands as whole words ("Al" must not match inside "Also").
 // `titled`: only right after a title or greeting ("Ms. Carter", "Dear Hope"), for name parts that are also English words.
 const TITLE_BEFORE = "(?<=(?<![A-Za-z])(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Professor|Sir|Madam|Mister|Dear|Attn)\\.?[ \\t]{1,3})";
-function spanRegex(t, titled = false) {
+// inSentence: a list name that is also an everyday word ("Grace", "Will"): only after a word, a comma or a dash
+// ("Dear Grace,", "Thanks, Grace", "Mr. Brown"), or alone on its line (a signature); never where a sentence starts
+// ("Grace period ends…", "Will you reply?").
+const IN_SENTENCE_BEFORE = "(?<=[A-Za-z0-9\\u00C0-\\u024F,;:)\\]\\-\\u2013\\u2014][ \\t]{1,3})";
+function spanRegex(t, titled = false, inSentence = false) {
   const pre = titled ? TITLE_BEFORE : /^[A-Za-z0-9]/.test(t) ? "(?<![A-Za-z0-9])" : "";
   const post = /[A-Za-z0-9]$/.test(t) ? "(?![A-Za-z0-9])" : "";
+  if (inSentence) {
+    const e = escapeRe(t);
+    return new RegExp(`(?:(?:${IN_SENTENCE_BEFORE}|${TITLE_BEFORE})${e}${post}|(?<=(?:^|\\n)[ \\t]*)${e}(?=[ \\t]*[,.!]?[ \\t]*(?:\\n|$)))`, "g");
+  }
   return new RegExp(pre + escapeRe(t) + post, "g");
 }
 export const occursIn = (text, t) => spanRegex(t).test(text);
@@ -600,11 +608,11 @@ export function customSpans(text, groups) {
 // values get the next free number, so "[PERSON_2]" means the same person in every message (it once moved to another).
 export function mask(text, spans, prior = null) {
   const uniq = [];
-  for (const s of spans) if (s?.text && !uniq.some((u) => u.text === s.text && u.label === s.label && !u.titled === !s.titled)) uniq.push(s);
+  for (const s of spans) if (s?.text && !uniq.some((u) => u.text === s.text && u.label === s.label && !u.titled === !s.titled && !u.inSentence === !s.inSentence)) uniq.push(s);
   const order = [...uniq].sort((a, b) => (b.label ? 1 : 0) - (a.label ? 1 : 0) || b.text.length - a.text.length);
   const taken = []; // [start, end, span]
   for (const s of order) {
-    for (const m of text.matchAll(spanRegex(s.text, s.titled))) {
+    for (const m of text.matchAll(spanRegex(s.text, s.titled, s.inSentence))) {
       const a = m.index, b = m.index + m[0].length;
       if (!taken.some(([x, y]) => a < y && x < b)) taken.push([a, b, s]);
     }
@@ -1101,6 +1109,14 @@ function personParts(entry) {
   }
   return parts.length > 1 ? parts : []; // a one-word entry is matched as itself
 }
+// Parts of a list name that are also everyday words ("Grace" in "Grace Liu", "Brown" in "Will Brown"): personParts
+// skips them; listSpans hides them only inside a sentence, and only when the full name is in the text.
+function wordParts(entry) {
+  const ws = entry.split(/[\s,]+/).map((w) => w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ""));
+  if (ws.filter(Boolean).length < 2) return [];
+  return [...new Set(ws.filter((t) => t.length >= 3 && /^\p{Lu}/u.test(t) && NAME_WORDS.has(t.toLowerCase()) &&
+    !NOT_NAME.has(t) && !COMMON_WORDS.has(t) && !COMMON_CAPS.has(t) && !STOP.has(t.toLowerCase())))];
+}
 // All casings of a value as it appears in the text. Several words: any case ("ACME CORP"); one word or a
 // name part: as written or ALL CAPS only, so a list entry "Apple" never hides "apple pie".
 function findCasings(text, lower, value, part) {
@@ -1122,14 +1138,24 @@ export function listSpans(text, lists) {
     const owner = new Map(); // name part -> entry index, or -1 when two entries share it ("Chen")
     if (type === "PERSON") L.entries.forEach((e, i) => personParts(e).forEach((p) => owner.set(p, owner.has(p) && owner.get(p) !== i ? -1 : i)));
     const firstCasing = new Map(); // entry index -> how it first appears, so other casings and parts share its placeholder
-    const add = (t, i, isPart) => {
-      if (L.stable && i >= 0) return out.push({ text: t, type: "CUSTOM", label: codeName(L, i), restore: true, restoreTo: L.entries[i], by: "list" });
-      if (i < 0) return out.push({ text: t, type, by: "list" });
+    const present = new Set(); // entries whose full name is in the text
+    const add = (t, i, isPart, inSentence = false) => {
+      const ctx = inSentence ? { inSentence } : {};
+      if (L.stable && i >= 0) return out.push({ text: t, type: "CUSTOM", label: codeName(L, i), restore: true, restoreTo: L.entries[i], by: "list", ...ctx });
+      if (i < 0) return out.push({ text: t, type, by: "list", ...ctx });
       if (!firstCasing.has(i) && !isPart) { firstCasing.set(i, t); return out.push({ text: t, type, by: "list" }); }
-      out.push({ text: t, type, by: "list", sameAs: firstCasing.get(i) || L.entries[i] });
+      out.push({ text: t, type, by: "list", sameAs: firstCasing.get(i) || L.entries[i], ...ctx });
     };
-    L.entries.forEach((e, i) => findCasings(text, lower, e, false).forEach((t) => add(t, i, false)));
+    L.entries.forEach((e, i) => findCasings(text, lower, e, false).forEach((t) => { present.add(i); add(t, i, false); }));
     for (const [p, i] of owner) findCasings(text, lower, p, true).forEach((t) => add(t, i, true));
+    if (type === "PERSON") {
+      const weak = new Map(); // everyday-word part -> entry index, or -1 when two entries in the text share it
+      L.entries.forEach((e, i) => {
+        if (!present.has(i)) return; // the full name is not in this text
+        for (const p of wordParts(e)) if (!owner.has(p)) weak.set(p, weak.has(p) && weak.get(p) !== i ? -1 : i);
+      });
+      for (const [p, i] of weak) findCasings(text, lower, p, true).filter((t) => t !== t.toLowerCase()).forEach((t) => add(t, i, true, true));
+    }
   }
   return out;
 }
