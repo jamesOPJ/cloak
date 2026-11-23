@@ -29,10 +29,11 @@ The split between on-device and cloud is the privacy boundary, not a fallback:
 | Read pictures and scanned PDF pages into text | **On device** — Gemini Nano (image input) | `ONLY_ON_DEVICE` | the picture |
 | Find names, companies, addresses | **On device** — Gemini Nano in Chrome | `InferenceMode.ONLY_ON_DEVICE` (never falls back to the cloud) | your original text |
 | Flag sensitive topics (health, legal, unannounced deals, personal beliefs) | **On device** | `ONLY_ON_DEVICE` | your original text |
+| Spot details that could still identify someone ("the only cardiologist at [ORG_1]") | **On device**, when you ask | `ONLY_ON_DEVICE` | the hidden version |
 | Answer, rewrite, summarize, keep chatting | **Cloud** — Gemini | `InferenceMode.ONLY_IN_CLOUD` | placeholders only |
 | Put the real values back | **On device** (plain code) | — | — |
 
-- **Remote Config** holds the on-device prompts (`names_prompt`, `topics_prompt`, `ocr_prompt`), the cloud system instruction
+- **Remote Config** holds the on-device prompts (`names_prompt`, `topics_prompt`, `clues_prompt`, `ocr_prompt`), the cloud system instruction
   (`cloud_system`) and the cloud model (`cloud_model`), so they can be tuned without shipping a new build. The published
   template is [`remoteconfig.template.json`](remoteconfig.template.json); a remote value that would switch a protection
   off (an on-device prompt without `{text}`) is ignored and the built-in value is used.
@@ -58,6 +59,10 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
   [pdf.js](https://mozilla.github.io/pdf.js/), shipped inside the extension, with no network at all; pictures and
   scanned pages are read by Gemini Nano on this computer. The file itself is never sent: its text goes through the
   same hiding as pasted text, and text read from pictures is marked for checking against the file.
+- **Indirect clues, checked on this computer**: names are gone, but "the only pediatric cardiologist at [ORG_1]" or
+  "her car accident on Route 9 last Friday" can still tell a reader who it is. Press **Check on this computer**:
+  Gemini Nano reads the hidden version and lists such details under To check, marked in the preview; you decide what
+  to hide. This runs on the device on purpose: asking the cloud would send the very clues it looks for.
 - **Side-by-side check, sentence by sentence**: your text on the left, exactly what the cloud will receive on the
   right. Click any sentence on the left to edit it in place.
 - **Hidden items panel**: everything hidden, grouped by kind, with search and sort; a "To check" list of possible
@@ -146,6 +151,8 @@ its own Chrome) for these tests; they load the build in `dist/`, so run `node bu
 
 ## Limits
 
+- Replacing names with placeholders reduces what the cloud learns; it is not anonymization. That is why Cloak also
+  flags sensitive topics and indirect clues, and shows you exactly what will be sent before anything is.
 - Finding names needs English text (Gemini Nano's supported languages); fixed rules work on any text. Non-English
   parts are marked in red and must be hidden by hand or confirmed before sending.
 - Cloak hides what it finds; it cannot know your private project names or nicknames unless you add them to

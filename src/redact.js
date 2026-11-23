@@ -312,6 +312,39 @@ function longPieces(p, max) {
   }
 }
 
+// ---------- indirect clues ----------
+// Names are hidden, but "the only pediatric cardiologist at [ORG_1]" can still tell a reader who it is. Gemini Nano
+// lists such phrases on this computer (never the cloud: asking the cloud would send the very clues it finds).
+export function parseClueList(raw) {
+  const out = [];
+  for (let line of String(raw || "").split("\n")) {
+    line = line.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim();
+    if (!line || /^(?:none|n\/a|no clues?)\.?$/i.test(line)) continue;
+    const m = line.match(/^(?:clue|phrase|detail)\s*[:\-–]\s*(.+)$/i);
+    const v = (m ? m[1] : line).trim().replace(/^["'“”‘’]+|["'“”‘’.,;:]+$/g, "");
+    if (v && !/[<>]/.test(v)) out.push(v);
+  }
+  return out;
+}
+const CLUE_TAIL = /^(?:at|in|of|for|from|with|to|on|by|and|or|the|a|an|our|their|his|her|its|who|which|that|is|was)$/i;
+const CLUE_HEAD = /^(?:at|in|of|for|from|with|to|on|by|and|or|who|which|that|is|was)$/i;
+// The visible words of each clue as they stand in the hidden version, cut at placeholders and at edge words, so
+// "Hide" hides exactly them: "the only pediatric cardiologist at [ORG_1]" -> "the only pediatric cardiologist".
+export function clueCandidates(masked, clues) {
+  const out = [];
+  for (const c of clues) {
+    for (const seg of String(c).split(/\[\s*[A-Za-z]+_\d+\s*\]/)) {
+      const words = seg.trim().split(/\s+/).filter(Boolean);
+      while (words.length && CLUE_TAIL.test(words.at(-1).replace(/[^A-Za-z]/g, ""))) words.pop();
+      while (words.length && CLUE_HEAD.test(words[0].replace(/[^A-Za-z]/g, ""))) words.shift();
+      const t = words.join(" ").replace(/^[\s,.;:]+|[\s,.;:]+$/g, "");
+      if (t.split(/\s+/).length < 2 || t.length < 6 || out.includes(t) || !occursIn(masked, t)) continue;
+      out.push(t);
+    }
+  }
+  return out.slice(0, 12);
+}
+
 // Keep only model spans that really occur in the text (models sometimes invent or paraphrase).
 export function groundSpans(text, spans, by = "model") {
   const ok = [], invented = [];

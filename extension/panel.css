@@ -93,6 +93,7 @@ textarea { min-height: 120px; }
 .sug { background: var(--amber-soft); border-bottom: 2px dashed var(--amber); cursor: pointer; border-radius: 2px; }
 /* sensitive topic (health, legal, deal, personal) still visible: offered for hiding */
 .topic { background: var(--violet-soft); border-bottom: 2px dashed var(--violet); cursor: pointer; border-radius: 2px; }
+.clue { background: var(--amber-soft); border-bottom: 2px dotted var(--amber); cursor: pointer; border-radius: 2px; }
 .revealed { text-decoration: underline dotted var(--red); text-underline-offset: 3px; cursor: pointer; }
 .tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 
@@ -103,6 +104,7 @@ textarea { min-height: 120px; }
 .checks li.busy::before { background: var(--amber); animation: pulse 1.2s infinite; }
 .checks li.warn::before { background: var(--amber); }
 .checks li.bad::before { background: var(--red); }
+.checks li.idle::before { background: var(--line); }
 .checks li b { color: var(--ink); font-weight: 600; }
 
 button.primary {
@@ -237,6 +239,8 @@ body { max-width: 1640px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 /* the slot keeps the column; the panel itself is pinned over it by placeSide(): it stays on screen while you
    scroll the table and shrinks (instead of sliding away) when the end of the table comes up */
 #sideslot { align-self: stretch; }
+/* a short text still leaves room for the Hidden items panel next to it */
+@media (min-width: 901px) { #sideslot { min-height: 340px; } }
 .cmpgrid.free > #sideslot, .cmpgrid:has(> .side[hidden]) > #sideslot { display: none; }
 .side.pinned { position: fixed; z-index: 5; }
 .side.away { visibility: hidden; }
@@ -284,7 +288,7 @@ body { max-width: 1640px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 .crow.flash > * { animation: flash 1.4s ease-out; }
 @keyframes flash { 0% { background: color-mix(in srgb, var(--focus) 22%, transparent); } 100% { background: transparent; } }
 .ph.hl, mark.was.hl { outline: 2px solid var(--focus); outline-offset: 1px; }
-.crow .sug.hl, .crow .topic.hl, .crow .foreign.hl { outline: 2px solid var(--focus); outline-offset: 1px; }
+.crow .sug.hl, .crow .topic.hl, .crow .foreign.hl, .crow .clue.hl { outline: 2px solid var(--focus); outline-offset: 1px; }
 .ckrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; align-items: center; padding: 5px 6px 5px 8px; border-radius: 8px; border-left: 3px solid var(--amber); cursor: pointer; }
 .ckrow + .ckrow { margin-top: 3px; }
 .ckrow.k-topic { border-left-color: var(--violet); }

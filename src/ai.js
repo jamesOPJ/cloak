@@ -33,6 +33,18 @@ export const DEFAULTS = {
     "HEALTH: <exact words>\n" +
     "The same kind can appear on many lines: if the text mentions three health details, write three HEALTH lines.\n" +
     "If there are none, write NONE. Output only the lines.\n\nTEXT:\n{text}",
+  // Indirect clues: run on the HIDDEN version, on this computer only. "could still work out who" is how the e2e fake spots it.
+  clues_prompt:
+    "The text below has names, companies and numbers replaced by placeholders such as [PERSON_1] or [ORG_2]. " +
+    "A reader could still work out who a specific person or organization is from other details.\n" +
+    "List every phrase that could do that: a job title or role tied to a place, team or organization " +
+    "(\"the only cardiologist at [ORG_1]\"), a unique or rare role, a rare event or incident, a specific date or age " +
+    "tied to one person, a family relationship with details, a physical description, or a small group " +
+    "(\"one of the three partners\").\n" +
+    "Write one line for EACH phrase, copying the exact words from the text (at most ten words):\n" +
+    "CLUE: <exact words>\n" +
+    "Do not list a placeholder on its own, and do not list ordinary details that many people share. " +
+    "If there are none, write NONE. Output only the lines.\n\nTEXT:\n{text}",
   cloud_system:
     "The user's text contains placeholders such as [PERSON_1], [ORG_2], [MONEY_1] or [EMAIL_1]. " +
     "Each one stands for a real value that was hidden for privacy. Treat placeholders as the real values. " +
@@ -82,6 +94,7 @@ export const configSource = () => rcStatus;
 const VALID = {
   names_prompt: (v) => v.includes("{text}"),
   topics_prompt: (v) => v.includes("{text}"),
+  clues_prompt: (v) => v.includes("{text}"),
   chunk_chars: (v) => Number(v) >= 300,
   ocr_strip: (v) => v === "whole" || Number(v) > 0,
 };
@@ -213,6 +226,8 @@ const chunkCaches = new Map();
 export const findNames = (text, onChunk) => runChunks("names_prompt", text, onChunk);
 /** On-device only. Returns "HEALTH: words" style lines for sensitive topics. */
 export const findTopics = (text, onChunk) => runChunks("topics_prompt", text, onChunk);
+/** On-device only. Reads the HIDDEN version (placeholders) and returns "CLUE: words" lines. */
+export const findClues = (masked, onChunk) => runChunks("clues_prompt", masked, onChunk);
 
 async function runChunks(promptKey, text, onChunk) {
   const prompt = cfg(promptKey);

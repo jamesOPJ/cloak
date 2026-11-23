@@ -141,3 +141,12 @@ test("F009: an answer that puts back a password, key, account or ID is reported"
   assert.deepEqual(R.sensitiveRestored("Dear [PERSON_1], Ref: [SECRET_1] [ACCOUNT_1]", map), ["[SECRET_1]", "[ACCOUNT_1]"]);
   assert.deepEqual(R.sensitiveRestored("Dear [PERSON_1], thanks.", map), []);
 });
+
+// Indirect clues (judge simulation 11-22): found on this computer, offered under To check, hidden as typed.
+test("indirect clues: the model's phrases become the visible words to hide", () => {
+  const masked = "Hi team, Dr. [PERSON_1], the only pediatric cardiologist at [ORG_1], will be out after her accident on Route 9 last Friday. Thanks.";
+  const raw = "CLUE: the only pediatric cardiologist at [ORG_1]\n- **CLUE:** her accident on Route 9 last Friday\nCLUE: Dr. [PERSON_1]\nCLUE: an invented phrase not in the text\nNONE";
+  assert.deepEqual(R.clueCandidates(masked, R.parseClueList(raw)), ["the only pediatric cardiologist", "her accident on Route 9 last Friday"]);
+  assert.deepEqual(R.parseClueList("NONE"), []);
+  assert.deepEqual(R.clueCandidates(masked, R.parseClueList("CLUE: [PERSON_1]")), [], "a placeholder alone is not a clue");
+});

@@ -14,6 +14,13 @@
       "valueType": "STRING",
       "description": "On-device (Gemini Nano): find sensitive-topic phrases. Must contain {text}."
     },
+    "clues_prompt": {
+      "defaultValue": {
+        "value": "The text below has names, companies and numbers replaced by placeholders such as [PERSON_1] or [ORG_2]. A reader could still work out who a specific person or organization is from other details.\nList every phrase that could do that: a job title or role tied to a place, team or organization (\"the only cardiologist at [ORG_1]\"), a unique or rare role, a rare event or incident, a specific date or age tied to one person, a family relationship with details, a physical description, or a small group (\"one of the three partners\").\nWrite one line for EACH phrase, copying the exact words from the text (at most ten words):\nCLUE: <exact words>\nDo not list a placeholder on its own, and do not list ordinary details that many people share. If there are none, write NONE. Output only the lines.\n\nTEXT:\n{text}"
+      },
+      "valueType": "STRING",
+      "description": "On-device (Gemini Nano): on the hidden version, find details that could still identify someone. Must contain {text}."
+    },
     "cloud_system": {
       "defaultValue": {
         "value": "The user's text contains placeholders such as [PERSON_1], [ORG_2], [MONEY_1] or [EMAIL_1]. Each one stands for a real value that was hidden for privacy. Treat placeholders as the real values. Whenever you refer to one, write the placeholder exactly as given, including the square brackets and number. Never replace a placeholder with an invented name, number or address. Do not mention that placeholders exist. Unless the user asks you to summarize, shorten or reply, keep every fact, number and placeholder from the text in your answer."

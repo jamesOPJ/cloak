@@ -4,7 +4,7 @@ import { appendText, fileKind } from "./filetext.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
-  unreadableNameAnswer, caseVariants, sensitiveRestored,
+  unreadableNameAnswer, caseVariants, sensitiveRestored, parseClueList, clueCandidates,
   alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
   parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes, TOPIC_TYPES,
   listSpans, validLists, parseTable, looksLikeHeader, nameColumn, cleanEntries, codeName, nameClusters, LIST_KINDS, inlineDiff, mergeTopics,
@@ -31,6 +31,7 @@ const S = {
   text: "", task: "", revise: "", taskMode: "custom", doc: SEP + SEP, maskedTask: "", maskedRevise: "", saved: [],
   conv: null, // { key, original, masked, versions: [{ raw, map, noRestore, sent, ms, source }], cur } // no built-in instructions: the user writes (and can save) their own
   rule: [], model: [], repair: [], user: [],
+  clues: [], clueState: "idle", clueSeq: -1, clueMs: 0, clueError: null, // indirect clues, checked on this computer on request
   groups: [], custom: [], noRestore: new Set(),
   revealed: new Set(),
   device: "checking", warm: false, progress: null,
@@ -160,6 +161,7 @@ function toCheck() {
   for (const t of visibleTopics()) out.push({ text: t.text, kind: "topic", type: t.type, why: `sensitive: ${describeTypes([t.type]).replace(/^1 /, "")}` });
   for (const t of visibleSuggestions()) if (!out.some((o) => o.text === t)) out.push({ text: t, kind: "sug", why: "looks like a name" });
   for (const t of visibleForeign()) out.push({ text: t, kind: "for", why: "not English, so not checked" });
+  for (const t of visibleClues()) if (!out.some((o) => o.text === t)) out.push({ text: t, kind: "clue", why: "could still identify someone" });
   const q = $("sidefind").value.trim().toLowerCase();
   return q ? out.filter((x) => x.text.toLowerCase().includes(q)) : out;
 }
@@ -168,7 +170,7 @@ function toCheck() {
 function hideChecked(items) {
   for (const it of items) {
     if (it.kind === "topic") S.user.push({ text: it.text, type: it.type, by: "topic" });
-    else S.user.push({ text: it.text, type: it.kind === "for" ? "HIDDEN" : userType(it.text), by: "check" });
+    else S.user.push({ text: it.text, type: it.kind === "for" || it.kind === "clue" ? "HIDDEN" : userType(it.text), by: "check" });
     S.checked.set(it.text, { ...it, decision: "hidden" });
   }
   recompute();
@@ -431,6 +433,31 @@ function tokenRe() {
   return new RegExp([PH.source, ...lab].join("|"), "g");
 }
 
+// Indirect clues still visible in what the cloud would get (not hidden, not kept).
+function visibleClues() {
+  return S.clues.filter((t) => occursIn(S.masked, t) && !S.revealed.has(t));
+}
+// Gemini Nano reads the hidden version ON THIS COMPUTER and points out details that could still identify someone.
+// Deliberately not the cloud: asking the cloud would send the very clues it finds.
+async function checkClues() {
+  if (S.device !== "available" || S.clueState === "running" || !S.masked.trim()) return;
+  const seq = S.seq, masked = S.masked, t0 = performance.now();
+  S.clueState = "running";
+  render();
+  try {
+    const r = await AI.findClues(masked);
+    if (seq !== S.seq) { S.clueState = "idle"; render(); return; } // the text changed meanwhile: check again
+    S.clues = clueCandidates(masked, parseClueList(r.raw));
+    S.clueMs = Math.round(performance.now() - t0);
+    S.clueSeq = seq;
+    S.clueState = "done";
+  } catch (e) {
+    S.clueState = "error";
+    S.clueError = e?.code || e?.message || "unknown error";
+  }
+  render();
+}
+
 function visibleSuggestions() {
   return [...new Set([...suggestions(S.masked), ...suggestions(S.maskedTask), ...suggestions(S.maskedRevise)])]
     .filter((t) => !S.revealed.has(t));
@@ -443,7 +470,9 @@ function renderMasked(box, maskedPart) {
   const foreign = unsupportedRuns(maskedPart);
   const topics = visibleTopics().filter((t) => occursIn(maskedPart, t.text));
   const topicOf = new Map(topics.map((t) => [t.text, t.type]));
-  const marks = [...revealed.map((t) => ["rev", t]), ...topics.map((t) => ["topic", t.text]), ...sugg.map((t) => ["sug", t]), ...foreign.map((t) => ["for", t])]
+  const clues = visibleClues().filter((t) => occursIn(maskedPart, t));
+  const marks = [...revealed.map((t) => ["rev", t]), ...topics.map((t) => ["topic", t.text]), ...sugg.map((t) => ["sug", t]), ...foreign.map((t) => ["for", t]),
+    ...clues.map((t) => ["clue", t])]
     .sort((a, b) => b[1].length - a[1].length);
   const markRe = marks.length
     ? new RegExp(marks.map(([, t]) => `(?<![A-Za-z0-9])${escapeRe(t)}(?![A-Za-z0-9])`).join("|"), "g")
@@ -463,6 +492,9 @@ function renderMasked(box, maskedPart) {
         const type = topicOf.get(m[0]);
         out.push(el("span", { class: "topic", dataset: { type }, title: `Sensitive (${describeTypes([type]).replace(/^1 /, "")}), still visible. Click to hide it.`,
           onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect(), rangeOf(e.target), type); } }, m[0]));
+      } else if (kind === "clue") {
+        out.push(el("span", { class: "clue", title: "Could still identify someone (found on this computer). Click to hide it.",
+          onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect(), rangeOf(e.target)); } }, m[0]));
       } else if (kind === "sug") {
         out.push(el("span", { class: "sug", title: "Looks like a name and is still visible. Click to hide it.",
           onclick: (e) => { if (document.getSelection()?.isCollapsed !== false) openMenu(m[0], e.target.getBoundingClientRect(), rangeOf(e.target)); } }, m[0]));
@@ -576,6 +608,18 @@ function renderChecks() {
     else if (n.state === "done") add("ok", "Sensitive topics:", `${all.length ? `${all.length} hidden` : "none found"}${secs}`, about);
     const sugg = visibleSuggestions();
     add(sugg.length ? "warn" : "ok", "Review:", sugg.length ? `${plural(sugg.length, "possible name", "possible names")} highlighted` : "nothing looks like a name");
+    if (n.state === "done" && S.device === "available") {
+      const about = "Gemini Nano reads the hidden version on this computer and points out details that could still identify someone: " +
+        "a role at a place, a rare event, a small group. Nothing is sent. You decide what to hide under To check.";
+      const btn = (label) => el("button", { class: "ghost", id: "checkclues", onclick: checkClues }, label);
+      const vc = visibleClues(), stale = S.clueSeq !== S.seq;
+      if (S.clueState === "running") add("busy", "Indirect clues:", "checking on this computer…", about);
+      else if (S.clueState === "error") add("warn", "Indirect clues:", "check failed", `${S.clueError}\n\n${about}`, btn("Try again"));
+      else if (S.clueState === "done" && !stale)
+        add(vc.length ? "warn" : "ok", "Indirect clues:", vc.length ? `${plural(vc.length, "detail", "details")} could still identify someone (To check)` : `none found · ${(S.clueMs / 1000).toFixed(1)} s`, about);
+      else add(vc.length ? "warn" : "idle", "Indirect clues:", S.clueState === "done" ? "checked before your last edit" : "not checked", about,
+        btn(S.clueState === "done" ? "Check again" : "Check on this computer"));
+    }
   }
   if (S.revealed.size) add("warn", "Sent as-is:", `${S.revealed.size} you chose to show`, [...S.revealed].join(", "));
   if (!navigator.onLine) add("bad", "Offline:", "hiding works; sending needs internet");

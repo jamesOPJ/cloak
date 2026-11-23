@@ -28,6 +28,7 @@ const FAKE_ANSWERS = {
   // rule-pack samples: everything private in them is a fixed format, so the names model finds nothing
   "Developer paste": "None", "Payment details": "None", "ID numbers": "None",
   // sensitive-topic prompt answers (real-model quirks: an invented phrase, a phrase that is partly a name)
+  __clues: ["CLUE: the only pediatric cardiologist at [ORG_1]", "CLUE: her car accident on Route 9 last Friday"],
   __topics: {
     "HR letter": "HEALTH: lumbar disc herniation\nHEALTH: back pain\nDEAL: negotiating to acquire Chengguang Semiconductor",
     "Legal email": "LEGAL: Hollister & Vance settlement",
@@ -38,6 +39,9 @@ const FAKE_ANSWERS = {
 function fakeLanguageModel(answers, samples, startState) {
   const pick = (prompt) => {
     if (/single word OK/.test(prompt)) return "OK";
+    if (/could still work out who/.test(prompt)) // indirect clues: runs on the HIDDEN version
+      return answers.__clues.filter((c) => prompt.includes(c.replace(/^CLUE:\s*/, "").replace(/\s*\[[A-Z]+_\d+\]$/, "").replace(/ at$/, ""))).join("\n") || "NONE";
+    if (prompt.includes("Selma Ortiz") && !/private topics/.test(prompt)) return "PERSON: Selma Ortiz\nORG: Bayview Children's Clinic";
     if (prompt.includes("Rachel Moore") && !samples.some((x) => prompt.includes(JSON.stringify(x.text.slice(0, 40)).slice(1, -1)))) return "PERSON: Rachel Moore";
     // prompts arrive JSON-encoded (newlines escaped), so compare against the encoded form of each sample
     const s = samples.find((x) => prompt.includes(JSON.stringify(x.text.slice(0, 40)).slice(1, -1)));
@@ -759,8 +763,29 @@ try {
   const sent = bodies.slice(before).filter((b) => /generateContent|generativelanguage|firebasevertexai/.test(b.url));
   if (!sent.length) fail("no cloud request was captured");
 
+  // Indirect clues: Gemini Nano checks the hidden version on this computer; nothing goes to the network; Hide works.
+  const CLUE_TEXT = "Hi team, Dr. Selma Ortiz, the only pediatric cardiologist at Bayview Children's Clinic, will be out for two weeks after her car accident on Route 9 last Friday. Please cover her clinic hours.";
+  const CLUES = ["the only pediatric cardiologist", "her car accident on Route 9 last Friday"];
+  if (useFake) {
+    await page.$eval("#text", (e, v) => { e.value = v; e.dispatchEvent(new Event("input")); }, CLUE_TEXT);
+    await wait(() => /Indirect clues:/.test(document.getElementById("checks").textContent) && document.getElementById("checkclues"), null, 60000);
+    const net0 = bodies.length, prompts0 = await page.evaluate(() => self.__onDevicePrompts.length);
+    await page.click("#checkclues");
+    await wait(() => /Indirect clues:.*could still identify/.test(document.getElementById("checks").textContent), null, 60000);
+    const rows = await page.evaluate(() => [...document.querySelectorAll("#sidecheck .ckrow")].map((r) => r.textContent));
+    const listed = CLUES.filter((c) => rows.some((r) => r.includes(c) && r.includes("could still identify someone")));
+    listed.length === CLUES.length ? pass(`indirect clues listed under To check: ${CLUES.map((c) => `"${c}"`).join(", ")}`) : fail(`clues missing from To check: ${JSON.stringify(rows)}`);
+    const prompts1 = await page.evaluate(() => self.__onDevicePrompts.length);
+    const clueNet = bodies.slice(net0).filter((b) => CLUES.some((c) => b.body.includes(c)) || /generateContent/.test(b.url));
+    (prompts1 > prompts0 && !clueNet.length) ? pass(`the clue check ran on this computer (${prompts1 - prompts0} on-device prompt) and sent nothing`) : fail(`clue check: ${prompts1 - prompts0} on-device prompts, ${clueNet.length} network requests`);
+    for (const c of CLUES) await page.evaluate((t) => [...document.querySelectorAll("#sidecheck .ckrow")].find((r) => r.querySelector(".ckt").textContent === t).querySelector("button").click(), c);
+    await new Promise((r) => setTimeout(r, 400));
+    const pvc = await PV();
+    (!CLUES.some((c) => pvc.includes(c)) && /\[HIDDEN_2\]/.test(pvc)) ? pass(`Hide hides each clue: "${pvc.slice(0, 120)}"`) : fail(`clues still visible: ${pvc}`);
+  }
+
   // The privacy assertion: nothing sensitive in ANY request body the panel ever sent.
-  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...FOREIGN_SECRETS, ...INSTR_ONLY, "tom.reyes@clinic-mail.example"];
+  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...FOREIGN_SECRETS, ...INSTR_ONLY, "tom.reyes@clinic-mail.example", ...CLUES, "Selma Ortiz"];
   const leaked = useFake ? all.filter((v) => bodies.some((b) => b.body.includes(v))) : [];
   if (useFake) (leaked.length ? fail(`LEAKED in network requests: ${leaked.join(" ; ")}`) : pass(`0 of ${all.length} sensitive values in ${bodies.length} network request bodies`));
   if (useFake) {
