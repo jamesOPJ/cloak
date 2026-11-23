@@ -1031,8 +1031,13 @@ function addAnswer(r) {
   requestAnimationFrame(() => $("thread").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" }));
 }
 function failNote(where, e) {
-  const msg = `Cloud request failed: ${e?.code || ""} ${String(e?.message || e).slice(0, 160)}`;
-  where.textContent = msg;
+  const raw = String(e?.message || e);
+  // what Google said, without the long request address in front of it
+  const said = raw.replace(/^.*?generateContent:\s*/, "").replace(/^\[\d{3}[^\]]*\]\s*/, "").replace(/\s*\(AI\/[^)]*\)\.?\s*$/, "").trim();
+  where.textContent = e?.busy
+    ? `Cloud Gemini is busy right now (Google: “${said.slice(0, 160)}”). Cloak tried ${e.attempts || 1} times. Your text and conversation are still here: press again in a minute.`
+    : `Cloud request failed: ${said.slice(0, 200) || e?.code || "unknown error"}`;
+  where.title = raw; // the full error, on hover
   where.className = where.id === "asknote" ? "fine center warn" : "fine warn";
 }
 
