@@ -763,6 +763,19 @@ try {
   const sent = bodies.slice(before).filter((b) => /generateContent|generativelanguage|firebasevertexai/.test(b.url));
   if (!sent.length) fail("no cloud request was captured");
 
+  // AI use record: shown with the conversation; the downloaded file has the exchange as sent (placeholders) and no private value.
+  {
+    const shown = await page.evaluate(() => document.getElementById("recordrow").checkVisibility());
+    await page.click("#recorddl");
+    await wait(() => document.getElementById("recorddl").dataset.url, null, 10000);
+    const html = await page.evaluate(async () => (await fetch(document.getElementById("recorddl").dataset.url)).text());
+    const secrets = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...INSTR_ONLY].filter((v) => v.length > 3);
+    const inRecord = secrets.filter((v) => html.includes(v));
+    const ok = shown && /AI use record/.test(html) && /Sent to the cloud/.test(html) && /Received from the cloud/.test(html) && /\[[A-Z]+_\d+\]/.test(html) && /AI use: drafted with the help of Google Gemini/.test(html);
+    ok && !inRecord.length ? pass(`AI use record: ${html.length.toLocaleString("en-US")} characters, exchange as sent with placeholders, disclosure included, 0 of ${secrets.length} private values`)
+      : fail(`AI use record: shown=${shown} ok=${ok} leaked=${inRecord.join(" ; ")}`);
+  }
+
   // Indirect clues: Gemini Nano checks the hidden version on this computer; nothing goes to the network; Hide works.
   const CLUE_TEXT = "Hi team, Dr. Selma Ortiz, the only pediatric cardiologist at Bayview Children's Clinic, will be out for two weeks after her car accident on Route 9 last Friday. Please cover her clinic hours.";
   const CLUES = ["the only pediatric cardiologist", "her car accident on Route 9 last Friday"];

@@ -1,6 +1,7 @@
 import * as AI from "./ai.js";
 import { readFile, FileReadError } from "./fileread.js";
 import { appendText, fileKind } from "./filetext.js";
+import { buildRecord, disclosure, recordHtml } from "./record.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
@@ -829,7 +830,7 @@ function applyCache() {
 
 function namesDone() {
   const c = nameCache.get(S.text) || { ok: [], repaired: [], fixes: [], ms: 0 };
-  return { state: "done", ms: c.ms, topicMs: c.topicMs || 0, count: new Set([...c.ok, ...c.repaired].map((s) => s.text)).size, fixes: c.fixes, error: null };
+  return { state: "done", ms: c.ms, topicMs: c.topicMs || 0, count: new Set([...c.ok, ...c.repaired].filter((s) => !s.sameAs).map((s) => s.text)).size, fixes: c.fixes, error: null };
 }
 
 // Check one part on-device (once; concurrent callers share the same promise) and cache the parsed result.
@@ -965,12 +966,27 @@ async function sendConversation() {
     renderRevise();
   }
 }
+// What was checked before the first message left (for the AI use record): counts and choices only, no values.
+function checksForRecord() {
+  const all = allTopics().length, vt = visibleTopics().length, vs = visibleSuggestions().length;
+  const out = [
+    ["Sensitive topics (health, legal, deals, beliefs)", all ? `${all} found, ${all - vt} hidden, ${vt} left visible by the author` : "none found"],
+    ["Indirect clues (details that could identify someone)", S.clueState === "done" && S.clueSeq === S.seq
+      ? `checked on this computer: ${S.clues.length} found, ${visibleClues().length} left visible by the author` : "not checked"],
+    ["Words that look like names", !vs ? "none left visible" : needsConfirm() ? `${vs} sent as they are (the author confirmed the preview)` : `${vs} sent as they are, after the author pressed Send anyway`],
+  ];
+  if (needsConfirm() === "error") out.push(["On-device check", "failed; the author checked the preview and confirmed before sending"]);
+  if (needsConfirm() === "foreign") out.push(["Non-English text", "could not be checked; the author hid it or confirmed before sending"]);
+  return out;
+}
+const recordMeta = () => ({ version: chrome.runtime.getManifest().version, cloudModel: AI.cloudModelName(), checks: S.conv?.checks || [] });
+
 function addAnswer(r) {
   const c = S.conv;
   const prevAi = [...c.turns].reverse().find((t) => t.role === "model");
   // every placeholder used so far in this conversation can be restored, also one no longer in the text
   c.allMap = new Map([...(c.allMap || []), ...S.map]);
-  c.turns.push({ role: "model", raw: r.text, map: new Map(c.allMap), noRestore: new Set(S.noRestore), ms: r.ms, source: r.source,
+  c.turns.push({ role: "model", at: Date.now(), raw: r.text, map: new Map(c.allMap), noRestore: new Set(S.noRestore), ms: r.ms, source: r.source,
     base: prevAi ? unmask(prevAi.raw, prevAi.map, prevAi.noRestore) : c.original, baseName: prevAi ? "the previous answer" : "your text" });
   $("result").hidden = false;
   renderThread();
@@ -1000,7 +1016,8 @@ async function ask() {
   const gate = sugGate();
   if (gate && S.sugAck !== gate) { S.sugAck = gate; renderAsk(); return; }
   const masked = S.masked, task = S.maskedTask.trim();
-  S.conv = { key: S.text + SEP + S.task, original: S.text, masked, assign: new Map(S.assign), allMap: new Map(S.map), turns: [{ role: "user", kind: "first", task, text: masked, content: `${task}\n\n---\n${masked}` }] };
+  S.conv = { key: S.text + SEP + S.task, original: S.text, masked, assign: new Map(S.assign), allMap: new Map(S.map), checks: checksForRecord(),
+    turns: [{ role: "user", kind: "first", at: Date.now(), task, text: masked, content: `${task}\n\n---\n${masked}` }] };
   $("result").hidden = false;
   try {
     addAnswer(await sendConversation());
@@ -1017,7 +1034,7 @@ async function ask() {
 async function reply(kind, masked, original) {
   const c = S.conv;
   if (!c || !convFresh() || !masked.trim()) return;
-  c.turns.push({ role: "user", kind, content: masked.trim(), original });
+  c.turns.push({ role: "user", kind, at: Date.now(), content: masked.trim(), original });
   c.assign = new Map(S.assign); // the numbers this message was sent with stay fixed for the rest of the conversation
   if (kind === "follow") { $("revise").value = ""; onInputChange("revise"); } // the message is now part of the conversation
   $("revisenote").textContent = "";
@@ -1036,7 +1053,7 @@ function bubbleTools(...kids) { return el("span", { class: "btools" }, ...kids);
 function renderThread(waiting = false) {
   const box = $("thread");
   const c = S.conv;
-  if (!c) { box.replaceChildren(); return; }
+  if (!c) { box.replaceChildren(); $("recordrow").hidden = true; return; }
   const lastAi = [...c.turns].map((t, i) => [t, i]).filter(([t]) => t.role === "model").pop()?.[1];
   const out = [];
   c.turns.forEach((t, i) => {
@@ -1107,6 +1124,7 @@ function renderThread(waiting = false) {
   });
   if (waiting) out.push(el("div", { class: "bubble ai typing" }, "Cloud Gemini is answering…"));
   box.replaceChildren(...out);
+  $("recordrow").hidden = waiting || !c.turns.some((t) => t.role === "model");
 }
 
 function renderRevise() {
@@ -1562,6 +1580,21 @@ const sendReply = async () => {
   reply("follow", S.maskedRevise, S.revise);
 };
 $("revisebtn").addEventListener("click", sendReply);
+$("copydisc").addEventListener("click", async () => {
+  if (!S.conv) return;
+  await navigator.clipboard.writeText(disclosure(buildRecord(S.conv, recordMeta())));
+  $("copydisc").textContent = "Copied";
+  setTimeout(() => { $("copydisc").textContent = "Copy disclosure"; }, 1500);
+});
+$("recorddl").addEventListener("click", () => {
+  if (!S.conv) return;
+  const url = URL.createObjectURL(new Blob([recordHtml(buildRecord(S.conv, recordMeta()))], { type: "text/html" }));
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+  const a = el("a", { href: url, download: `cloak-ai-use-${stamp}.html` });
+  a.click();
+  $("recorddl").dataset.url = url; // the e2e test reads the record from here
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+});
 // Enter sends (like any chat); Shift+Enter adds a line
 $("revise").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendReply(); } });
 $("task").addEventListener("input", () => onInputChange());

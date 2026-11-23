@@ -162,6 +162,12 @@
     <div class="label spread"><span><b>4</b> Conversation <span class="fine">everything you send is hidden first · answers are restored on this computer</span></span></div>
     <!-- chat bubbles: what you sent (placeholders) on the right, the answer (real values put back here) on the left -->
     <div id="thread" class="thread" aria-live="polite"></div>
+    <!-- how AI was used, for whoever asks (employer, client, court, journal): no private values in it -->
+    <div id="recordrow" class="recordrow" hidden>
+      <span class="fine">AI use record · no private values in it</span>
+      <button id="copydisc" class="ghost small" title="A short statement of how AI was used, to paste into your document or email">Copy disclosure</button>
+      <button id="recorddl" class="ghost small" title="Everything that was sent and received (placeholders only), the models, and the checks that ran">Download full record</button>
+    </div>
     <div class="composer">
       <textarea id="revise" rows="2" placeholder="Reply or ask for changes… e.g. Make it shorter.  (Enter sends · Shift+Enter for a new line · protected too)"></textarea>
       <div class="taskrow">

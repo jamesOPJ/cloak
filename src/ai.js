@@ -89,6 +89,8 @@ export function init() {
 }
 
 export const configSource = () => rcStatus;
+/** The cloud model in use (for the AI use record). */
+export const cloudModelName = () => cfg("cloud_model");
 // A remote value that would switch a protection off is ignored and the built-in value is used instead:
 // an on-device prompt without {text} never shows the model the text (so it finds no names at all).
 const VALID = {

@@ -150,3 +150,29 @@ test("indirect clues: the model's phrases become the visible words to hide", () 
   assert.deepEqual(R.parseClueList("NONE"), []);
   assert.deepEqual(R.clueCandidates(masked, R.parseClueList("CLUE: [PERSON_1]")), [], "a placeholder alone is not a clue");
 });
+
+// AI use record: shareable proof of HOW AI was used, with no private values in it.
+import { buildRecord, disclosure, recordHtml } from "../src/record.js";
+test("AI use record: no private values, counts the hidden kinds, escapes the text", () => {
+  const original = "Sarah Lin's bonus of $48,500 goes to account 4471-2290-118. <script>alert(1)</script>";
+  const conv = {
+    original,
+    turns: [
+      { role: "user", kind: "first", at: Date.UTC(2026, 10, 23, 2), content: "Rewrite politely.\n\n---\n[PERSON_1]'s bonus of [MONEY_1] goes to account [ACCOUNT_1]. <script>alert(1)</script>", original },
+      { role: "model", at: Date.UTC(2026, 10, 23, 2, 1), raw: "Dear team, [PERSON_1] will receive [MONEY_1] in account [ACCOUNT_1].", map: new Map([["[PERSON_1]", "Sarah Lin"]]) },
+      { role: "user", kind: "follow", at: Date.UTC(2026, 10, 23, 2, 2), content: "Shorter, and thank [PERSON_1].", original: "Shorter, and thank Sarah Lin." },
+      { role: "model", at: Date.UTC(2026, 10, 23, 2, 3), raw: "Thanks, [PERSON_1]: [MONEY_1] to [ACCOUNT_1]." },
+    ],
+  };
+  const r = buildRecord(conv, { version: "0.24.0", cloudModel: "gemini-3.5-flash-lite", checks: [["Names found on this computer", "1"]] });
+  const html = recordHtml(r), d = disclosure(r);
+  for (const v of ["Sarah Lin", "$48,500", "4471-2290-118"]) {
+    assert.ok(!html.includes(v), `record leaks ${v}`);
+    assert.ok(!d.includes(v), `disclosure leaks ${v}`);
+  }
+  assert.equal(r.hidden, 3);
+  assert.match(d, /replaced 3 private details on this computer/);
+  assert.match(d, /answers were restored/);
+  assert.ok(!html.includes("<script>alert(1)</script>") && html.includes("&lt;script&gt;"), "text is escaped");
+  assert.match(html, /Names found on this computer/);
+});

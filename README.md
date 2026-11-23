@@ -79,6 +79,12 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
 - **Conversation**: your first message shows exactly what was sent; answers are restored on your computer, with
   "Show changes" and "As sent"; follow-ups are masked too, the cloud gets the whole conversation (placeholders only),
   and a value keeps the same placeholder for the whole conversation.
+- **AI use record**: more and more employers, clients, courts and journals ask how AI was used. Under the
+  conversation, **Copy disclosure** gives a ready-to-paste statement ("drafted with the help of Google Gemini …
+  Cloak replaced 4 private details on this computer … the cloud model received only the placeholder text") and
+  **Download full record** saves an HTML file with the models, the checks that ran, and the whole exchange exactly as
+  sent and received. Neither contains a private value, so both can be shared. It documents the process; it is not a
+  cryptographic proof.
 - **Honest warnings**: if an answer leaves out details from your text, Cloak says which kinds and offers
   "Ask again, keep everything"; text Cloak cannot check (non-English) must be confirmed before sending; words that
   still look like names must be hidden or sent with a second press; an answer that puts back one of your passwords,
