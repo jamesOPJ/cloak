@@ -545,7 +545,7 @@ function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 function renderChecks() {
   const ul = $("checks");
   ul.replaceChildren();
-  if (!S.text.trim()) return;
+  if (!S.text.trim()) { ul.append(check("idle", "Paste a text in step 1: Cloak lists here what it found and hid, before anything is sent.")); return; }
   const add = (cls, head, text, title, ...extra) => {
     const li = check(cls, el("b", {}, head + " "), text, ...extra);
     if (title) li.title = title;
@@ -604,7 +604,7 @@ function renderChecks() {
     const about = "Health, legal matters, unannounced deals and personal beliefs, found by Gemini Nano on this computer. Nothing is hidden unless you choose.";
     const secs = n.state === "done" && n.topicMs ? ` · ${(n.topicMs / 1000).toFixed(1)} s` : "";
     if (vt.length) add("warn", "Sensitive:", `${describeTypes(vt.map((t) => t.type))} visible (purple)${secs}`, `${list(vt)}\n\n${about}`,
-      el("button", { class: "ghost", id: "hidetopics", onclick: hideTopics }, "Hide them"),
+      el("button", { class: "ghost accent", id: "hidetopics", onclick: hideTopics }, "Hide them"),
       el("button", { class: "ghost", id: "keeptopics", onclick: keepTopics }, "Keep"));
     else if (kept.length) add("warn", "Sensitive:", `${kept.length} kept visible (your choice)`, list(kept),
       el("button", { class: "ghost", id: "hidetopics", onclick: () => { kept.forEach((t) => S.topicsKept.delete(t.text)); hideTopics(); } }, "Hide them"));
@@ -615,7 +615,7 @@ function renderChecks() {
     if (n.state === "done" && S.device === "available") {
       const about = "Gemini Nano reads the hidden version on this computer and points out details that could still identify someone: " +
         "a role at a place, a rare event, a small group. Nothing is sent. You decide what to hide under To check.";
-      const btn = (label) => el("button", { class: "ghost", id: "checkclues", onclick: checkClues }, label);
+      const btn = (label) => el("button", { class: "ghost accent", id: "checkclues", onclick: checkClues }, label);
       const vc = visibleClues(), stale = S.clueFor !== S.masked; // typing the instruction does not make it stale
       if (S.clueState === "running") add("busy", "Indirect clues:", "checking on this computer…", about);
       else if (S.clueState === "error") add("warn", "Indirect clues:", "check failed", `${S.clueError}\n\n${about}`, btn("Try again"));
@@ -794,7 +794,7 @@ function render() {
   renderAsk();
   renderCopy();
   renderRevise();
-  $("counts").textContent = S.text.trim() ? `${S.map.size} hidden` : "";
+  $("counts").textContent = S.text.trim() ? `${S.map.size} hidden so far` : "";
 }
 
 // ---------- layout: the text box grows with its content and the preview keeps the same height ----------
@@ -990,7 +990,8 @@ async function sendConversation() {
     const turns = S.conv.turns.map((t) => ({ role: t.role, text: t.role === "user" ? t.content : t.raw }));
     // the table this message was sent with: the answer is restored with it even if the text changes meanwhile
     const sent = { map: new Map([...(S.conv.allMap || []), ...S.map]), noRestore: new Set(S.noRestore) };
-    const r = await AI.chatCloud(turns);
+    S.cloudTry = null;
+    const r = await AI.chatCloud(turns, (n, of) => { S.cloudTry = `${n} of ${of}`; renderThread(true); });
     return { ...r, sent };
   } finally {
     S.asking = false;
@@ -1122,6 +1123,8 @@ function renderThread(waiting = false) {
     const restored = unmask(t.raw, t.map, t.noRestore);
     const b = el("div", { class: "bubble ai", dataset: { turn: String(i) } }, el("span", { class: "who" }, "Cloud Gemini · restored on this computer"));
     const content = el("span", { class: "content" });
+    if (t.view === "sent") b.append(el("div", { class: "viewnote" },
+      "Showing exactly what the cloud returned, with placeholders. Press As sent again to see the real values."));
     if (t.view === "sent") content.append(t.raw);
     else if (t.view === "changes") {
       const d = inlineDiff(t.base, restored);
@@ -1163,7 +1166,8 @@ function renderThread(waiting = false) {
       viewBtn("sent", "As sent", "Exactly what the cloud returned, with placeholders")));
     out.push(b);
   });
-  if (waiting) out.push(el("div", { class: "bubble ai typing" }, "Cloud Gemini is answering…"));
+  if (waiting) out.push(el("div", { class: "bubble ai typing" },
+    S.cloudTry ? `Google is busy; Cloak is trying again (${S.cloudTry})…` : "Cloud Gemini is answering…"));
   box.replaceChildren(...out);
   $("recordrow").hidden = waiting || !c.turns.some((t) => t.role === "model");
 }

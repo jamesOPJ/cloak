@@ -261,12 +261,13 @@ async function runChunks(promptKey, text, onChunk) {
 // Google sometimes answers 500/503 "This model is currently experiencing high demand" for a moment: try twice
 // more (after 1.5 s and 4 s) before giving up. The same placeholder text is sent again, nothing more.
 const BUSY_WAITS = [1500, 4000];
-async function withRetry(call) {
+async function withRetry(call, onRetry) {
   for (let i = 0; ; i++) {
     try { return await call(); } catch (e) {
       const status = Number(e?.customErrorData?.status || (String(e?.message || "").match(/\[(\d{3})/) || [])[1]);
       const busy = [429, 500, 502, 503, 504].includes(status) || /overloaded|high demand|try again later|temporarily unavailable/i.test(String(e?.message || ""));
       if (!busy || i >= BUSY_WAITS.length) { try { e.busy = busy; e.attempts = i + 1; } catch { /* frozen error */ } throw e; }
+      onRetry?.(i + 2, BUSY_WAITS.length + 1); // "trying again (2 of 3)"
       await new Promise((r) => setTimeout(r, BUSY_WAITS[i]));
     }
   }
@@ -280,8 +281,8 @@ export async function askCloud(task, maskedText) {
 }
 
 /** Cloud only. A whole conversation: [{ role: "user" | "model", text }]. Every user text is placeholders only. */
-export async function chatCloud(turns) {
+export async function chatCloud(turns, onRetry) {
   const t0 = performance.now();
-  const r = await withRetry(() => cloudModel().generateContent({ contents: turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] })) }));
+  const r = await withRetry(() => cloudModel().generateContent({ contents: turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] })) }), onRetry);
   return { text: r.response.text(), ms: Math.round(performance.now() - t0), source: r.response.inferenceSource };
 }

@@ -9,7 +9,8 @@ card and account numbers, IDs, passwords, API keys, IBANs…). Everything privat
 `[PERSON_1]`. **Only the placeholder text goes to cloud Gemini.** The answer comes back with placeholders and is
 **restored on your computer**, so you read it with the real names, and you can keep chatting the same way.
 
-**Demo video (2 min):** https://youtu.be/boBpP_FBZyE
+**Demo video (2 min):** https://youtu.be/boBpP_FBZyE · **How to use it, step by step:** [docs/GUIDE.md](docs/GUIDE.md)
+(also inside Cloak: **How to use Cloak**, top right)
 
 ![Your text on the left, exactly what the cloud receives on the right, and the Hidden items panel](docs/compare.png)
 

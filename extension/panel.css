@@ -526,3 +526,49 @@ input.mini.find { width: 100%; margin: 4px 0; }
 .composer { position: sticky; bottom: 0; z-index: 3; background: var(--bg); padding: 8px 0 6px; border-top: 1px solid var(--line); }
 .composer textarea { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; min-height: 0; }
 .composer #revisenote { margin: 4px 0 0; }
+
+/* ---------- readability pass (2026-11-23): nothing a first-time user needs is under 13px or hard to hit ---------- */
+.fine { font-size: 13px; }
+.label { font-size: 16px; }
+.label b { width: 24px; height: 24px; font-size: 13px; }
+.label .fine { font-size: 13px; }
+button.ghost, .filebtn { font-size: 13.5px; padding: 5px 12px; min-height: 32px; }
+button.ghost.small { padding: 4px 10px; min-height: 30px; }
+button.primary.small { min-height: 34px; padding: 6px 16px; }
+.mini { font-size: 13.5px; min-height: 32px; }
+.grip { font-size: 13px; min-height: 28px; }
+.pill { font-size: 13px; }
+.topright { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.helplink { font-size: 13.5px; font-weight: 600; color: var(--focus); text-decoration: none; border: 1px solid var(--line);
+  border-radius: 999px; padding: 4px 12px; background: var(--card); white-space: nowrap; }
+.helplink:hover { border-color: var(--focus); }
+.cardtitle { font-weight: 650; font-size: 14.5px; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.cardtitle .fine { font-weight: 400; }
+.checkcard .checks { margin: 0; gap: 6px; }
+.checks li { font-size: 14px; }
+.checks li button.ghost { font-size: 13px; padding: 3px 10px; min-height: 28px; margin-left: 8px; }
+.checks li button.accent, button.ghost.accent { border-color: var(--focus); color: var(--focus); font-weight: 600; }
+.hidemore .hint { margin: 0 0 8px; font-size: 14px; }
+.hidemore .tools { margin: 0 0 6px; justify-content: flex-start; }
+.hidemore .fine { margin: 0; }
+.side .ghost, .side summary { font-size: 13px; }
+.side .ghost { min-height: 28px; }
+.ckrow .ckt, .srow { font-size: 13.5px; }
+.bubble .who, .btools .meta { font-size: 12.5px; }
+.btools button.ghost { min-height: 30px; }
+.btools button[aria-pressed="true"] { background: var(--navy); color: var(--navy-ink); border-color: var(--navy); }
+.viewnote { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--amber-soft); font-size: 13px; }
+.recordrow { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin: 4px 0 14px; }
+.recordtext { display: grid; gap: 2px; }
+.recordtext b { font-size: 14.5px; }
+/* the Hidden items panel and the hide menu, same pass (these rules are more specific than the ones above) */
+.sidesec > .sechead, .side details > summary { font-size: 13px; }
+.srow .smeta, .srow .svar, .ckrow .ckwhy { font-size: 12.5px; }
+.ckrow .ckbtns button, .checksec .allbtns button { font-size: 13px; padding: 3px 10px; min-height: 28px; }
+select.mini, input.mini { font-size: 13.5px; min-height: 32px; }
+.menuchoices button { font-size: 13.5px; padding: 4px 10px; min-height: 30px; }
+.chips button { font-size: 13px; padding: 4px 12px; }
+.rule .l-entries summary { font-size: 13px; }
+.rowhint { font-size: 12.5px; }
+.bubble .who, .bubble .diffnote { font-size: 12.5px; }
+.iconbtn { width: 30px; height: 30px; }

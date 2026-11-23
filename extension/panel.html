@@ -9,7 +9,10 @@
 <body>
 <header class="top">
   <div class="brand"><img src="icons/icon32.png" alt="" width="22" height="22"><span>Cloak</span></div>
-  <div id="device" class="pill" role="status" aria-live="polite"><i class="dot"></i><span>Checking on-device AI…</span></div>
+  <div class="topright">
+    <a id="helplink" class="helplink" href="guide.html" target="_blank" rel="noopener">How to use Cloak</a>
+    <div id="device" class="pill" role="status" aria-live="polite"><i class="dot"></i><span>Checking on-device AI…</span></div>
+  </div>
 </header>
 
 <section id="gate" class="gate" aria-live="polite">
@@ -97,15 +100,21 @@
   </section>
 
   <div class="cols under">
-    <ul id="checks" class="checks"></ul>
+    <div class="card checkcard">
+      <div class="cardtitle">What Cloak checked <span class="fine">on this computer, before anything is sent</span></div>
+      <ul id="checks" class="checks"></ul>
+    </div>
     <div>
-      <div class="tools">
-        <span class="toolbtns">
-          <button id="rulesbtn" class="ghost" aria-expanded="false" aria-controls="rules">Your rules</button>
-          <button id="listsbtn" class="ghost" aria-expanded="false" aria-controls="lists">Lists</button>
-          <span class="fine">Tip: select any text above to hide it.</span>
-        </span>
-        <span id="counts" class="fine"></span>
+      <div class="card hidemore">
+        <div class="cardtitle">Hide more yourself <span id="counts" class="fine"></span></div>
+        <p class="hint"><b>Select any text</b> in step 2 (either column) and press <b>Hide</b>.</p>
+        <div class="tools">
+          <span class="toolbtns">
+            <button id="rulesbtn" class="ghost" aria-expanded="false" aria-controls="rules">Your rules</button>
+            <button id="listsbtn" class="ghost" aria-expanded="false" aria-controls="lists">Lists</button>
+          </span>
+        </div>
+        <p class="fine">Your rules: always replace a word (Acme Corp → Client A). Lists: hide every name in a list you paste or import.</p>
       </div>
       <div id="rules" class="card rules" hidden>
         <div class="rulehead">
@@ -168,10 +177,13 @@
     <!-- chat bubbles: what you sent (placeholders) on the right, the answer (real values put back here) on the left -->
     <div id="thread" class="thread" aria-live="polite"></div>
     <!-- how AI was used, for whoever asks (employer, client, court, journal): no private values in it -->
-    <div id="recordrow" class="recordrow" hidden>
-      <span class="fine">AI use record · replaced values appear only as placeholders</span>
-      <button id="copydisc" class="ghost small" title="A short statement of how AI was used, to paste into your document or email">Copy disclosure</button>
-      <button id="recorddl" class="ghost small" title="Everything that was sent and received (placeholders only), the models, and the checks that ran">Download full record</button>
+    <div id="recordrow" class="card recordrow" hidden>
+      <div class="recordtext"><b>Show how you used AI</b>
+        <span class="fine">For your employer, client, court or journal. Values Cloak replaced appear only as placeholders.</span></div>
+      <span class="toolbtns">
+        <button id="copydisc" class="ghost" title="A short statement of how AI was used, to paste into your document or email">Copy disclosure</button>
+        <button id="recorddl" class="ghost" title="Everything that was sent and received (placeholders only), the models, and the checks that ran">Download full record</button>
+      </span>
     </div>
     <div class="composer">
       <textarea id="revise" rows="2" placeholder="Reply or ask for changes… e.g. Make it shorter.  (Enter sends · Shift+Enter for a new line · protected too)"></textarea>
