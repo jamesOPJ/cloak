@@ -335,7 +335,7 @@ const CLUE_HEAD = /^(?:at|in|of|for|from|with|to|on|by|and|or|who|which|that|is|
 export function unreadableClueAnswer(raw, masked) {
   const lines = answerLines(raw);
   if (!lines.length) return true;
-  if (lines.every((l) => NONE_LINE.test(l))) return false;
+  if (lines.every(noneLine)) return false;
   return !clueCandidates(masked, parseClueList(raw)).length;
 }
 export function clueCandidates(masked, clues) {
@@ -443,14 +443,27 @@ function parseNameLines(raw) {
 // "no names in this text", so the check must count as failed instead of passing everything through.
 export function unreadableNameAnswer(raw, text) {
   if (!String(raw || "").trim()) return true; // no answer at all: the prompt asks for NONE when there are none
-  if (answerLines(raw).every((l) => NONE_LINE.test(l))) return false;
+  if (answerLines(raw).every(noneLine)) return false;
   const items = parseNameLines(raw);
   if (!items.length) return true; // only the prompt's own template echoed back ("PERSON: <name>")
   if (items.some((x) => x.labeled)) return false;
   return !groundSpans(text, items).ok.length;
 }
-// "NONE" in any wording a small model uses: "None found.", "No names found.", "There are no names in this text.", "N/A"
-const NONE_LINE = /^(?:none\b|n\/a\b|nothing\b|no\b|there (?:are|is|were|was) no\b)/i;
+// "NONE" in any wording a small model uses: "None found.", "No names found.", "There are no names in this text.", "N/A".
+// Every word of the line must come from this short list. Matching only the first word let a refusal ("No, I can't
+// help with that.") or an answer that goes on ("No company names, but there is grace liu") count as "no names".
+const NONE_WORDS = new Set((
+  "none n/a na nothing no not nor there are is were was the this a an any of in to here or and other text " +
+  "name names person persons people personal company companies organization organizations organisation organisations " +
+  "address addresses street item items entity entities match matches result results private sensitive topic topics " +
+  "clue clues detail details phrase phrases identifying identifiable specific relevant such that could still identify " +
+  "someone anyone found detected present mentioned identified listed list given provided contains contain does has have applicable"
+).split(" "));
+const NONE_START = new Set(["none", "n/a", "na", "nothing", "no", "there", "the", "this"]);
+function noneLine(l) {
+  const w = l.toLowerCase().replace(/[.,;:!?()"“”]/g, " ").split(/\s+/).filter(Boolean);
+  return w.length > 0 && w.length <= 16 && NONE_START.has(w[0]) && w.every((x) => NONE_WORDS.has(x));
+}
 const answerLines = (raw) => String(raw || "").split("\n")
   .map((l) => l.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean);
 
@@ -461,7 +474,10 @@ const answerLines = (raw) => String(raw || "").split("\n")
 const INVISIBLE = /[\u00AD\u200B-\u200D\u2060\uFEFF]/g;
 export function cleanInput(s) {
   return String(s ?? "").replace(INVISIBLE, "").normalize("NFC")
-    .replace(/[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+    .replace(/[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A\uFF20\uFF0B\uFF03\uFF3F]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    // \uFF0E \uFF0D and the full-width space are also CJK punctuation and indents: only between plain letters/digits
+    // (grace\uFF20example\uFF0Ecom, 0912\uFF0D345\uFF0D678, 4111\u30001111), where they are part of an email, a number or an ID
+    .replace(/(?<=[0-9A-Za-z])[\uFF0E\uFF0D\u3000](?=[0-9A-Za-z+])/g, (c) => (c === "\u3000" ? " " : String.fromCharCode(c.charCodeAt(0) - 0xFEE0)));
 }
 
 // The on-device model sometimes returns a near-miss of a name that IS in the text

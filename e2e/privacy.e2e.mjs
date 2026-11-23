@@ -39,6 +39,7 @@ const FAKE_ANSWERS = {
 function fakeLanguageModel(answers, samples, startState) {
   const pick = (prompt) => {
     if (/single word OK/.test(prompt)) return "OK";
+    if (/zz unchecked fern/.test(prompt) && !/private topics/.test(prompt)) return ""; // a failed check (blank answer)
     if (/could still work out who/.test(prompt)) // indirect clues: runs on the HIDDEN version
       return answers.__clues.filter((c) => prompt.includes(c.replace(/^CLUE:\s*/, "").replace(/\s*\[[A-Z]+_\d+\]$/, "").replace(/ at$/, ""))).join("\n") || "NONE";
     if (prompt.includes("Selma Ortiz") && !/private topics/.test(prompt)) return "PERSON: Selma Ortiz\nORG: Bayview Children's Clinic";
@@ -653,6 +654,24 @@ try {
     await p2.evaluate(() => document.querySelector("#saved .savedchip .x").click());
     (await p2.$$eval("#saved .savedchip", (e) => e.length)) === 0 ? pass("× deletes a saved instruction") : fail("could not delete");
     await p2.close();
+  }
+
+  // Round-3 audit F032: the instruction check fails (blank answer). The screen says so before Ask is pressed, and the
+  // first press sends nothing and turns the button into a red "Send as written (instruction not checked)".
+  {
+    await setTask(INSTRUCTION + " Copy zz unchecked fern on it.");
+    const st = () => page.evaluate(() => ({ ask: document.getElementById("ask").textContent, armed: document.getElementById("ask").classList.contains("armed"),
+      side: document.getElementById("sidesum").textContent, checks: document.getElementById("checks").textContent }));
+    await wait(() => /Your instruction: could not be checked/.test(document.getElementById("checks").textContent), null, 15000).catch(() => {});
+    const b0 = await st();
+    (/Your instruction: could not be checked/.test(b0.checks) && !/nothing left to check/.test(b0.side))
+      ? pass(`a failed instruction check is on screen before Ask: "${b0.side}"`) : fail(`instruction check failure not shown: ${JSON.stringify(b0).slice(0, 300)}`);
+    const n0 = bodies.length;
+    await page.evaluate(() => document.getElementById("ask").click());
+    await wait(() => /Send as written/.test(document.getElementById("ask").textContent), null, 15000).catch(() => {});
+    const b1 = await st();
+    (bodies.length === n0 && b1.armed && /Send as written \(instruction not checked\)/.test(b1.ask))
+      ? pass(`first press sends nothing; the button turns red: "${b1.ask}"`) : fail(`unchecked instruction, first press: ${JSON.stringify({ sent: bodies.length - n0, ...b1 }).slice(0, 300)}`);
   }
 
   // A name that only appears in the instruction: typing doesn't lock the button, and asking right away still hides it.

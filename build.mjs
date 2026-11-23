@@ -4,6 +4,7 @@
 import { build } from "esbuild";
 import { readFileSync, existsSync, rmSync, mkdirSync, cpSync, writeFileSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { guideHtml, guideImages } from "./guide.mjs";
 
 const env = { ...process.env };
 if (existsSync(".env")) {
@@ -28,7 +29,10 @@ rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist");
 cpSync("extension", "dist", { recursive: true });
 // The guide: docs/GUIDE.md (what GitHub shows) becomes dist/guide.html, opened by "How to use Cloak", offline.
-writeFileSync("dist/guide.html", guideHtml(readFileSync("docs/GUIDE.md", "utf8")));
+const guideMd = readFileSync("docs/GUIDE.md", "utf8");
+const lost = guideImages(guideMd).filter((f) => !existsSync(`docs/${f}`));
+if (lost.length) { console.error(`docs/GUIDE.md shows pictures that are not in docs/: ${lost.join(", ")}`); process.exit(1); }
+writeFileSync("dist/guide.html", guideHtml(guideMd));
 cpSync("docs/guide", "dist/guide", { recursive: true });
 // pdf.js (Mozilla, Apache-2.0) ships inside the extension, so PDFs are read with no network at all.
 // Scripting (quickjs) is left out: Cloak only takes the text out of a PDF and never runs anything in it.
@@ -76,63 +80,3 @@ if (process.argv.includes("--zip")) {
     "for r,_,fs in os.walk('dist'):\n  for f in fs:\n    p=os.path.join(r,f); z.write(p, os.path.join('cloak', os.path.relpath(p,'dist')))\nz.close()", zip]);
   console.log(`built dist/ and ${zip} (v${version})`);
 } else console.log(`built dist/ (v${version})`);
-
-// A small Markdown to HTML converter for docs/GUIDE.md: headings, rules, paragraphs, lists (with indented
-// paragraphs and images inside items), tables, images, links, bold, italic and code. Everything is escaped first.
-function guideHtml(md) {
-  const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const inline = (t) => esc(t)
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, '<img alt="$1" src="$2">')
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>");
-  const lines = md.split("\n"), out = [];
-  let i = 0;
-  const cells = (row) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
-  while (i < lines.length) {
-    const l = lines[i];
-    if (!l.trim()) { i++; continue; }
-    let m;
-    if ((m = l.match(/^(#{1,3})\s+(.*)$/))) { out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); i++; continue; }
-    if (/^---+\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
-    if (l.startsWith("|")) {
-      const rows = [];
-      while (i < lines.length && lines[i].startsWith("|")) rows.push(lines[i++]);
-      const head = cells(rows[0]), body = rows.slice(2).map(cells);
-      out.push(`<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>` +
-        body.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`).join("") + "</tbody></table>");
-      continue;
-    }
-    const item = /^(-|\d+\.)\s+/;
-    if (item.test(l)) {
-      const ordered = /^\d/.test(l), items = [];
-      while (i < lines.length) {
-        if (item.test(lines[i])) { items.push([[lines[i].replace(item, "")]]); i++; continue; }
-        if (/^\s{2,}\S/.test(lines[i])) { items.at(-1).at(-1).push(lines[i].trim()); i++; continue; }
-        if (!lines[i].trim() && /^\s{2,}\S/.test(lines[i + 1] || "")) { items.at(-1).push([]); i++; continue; }
-        break;
-      }
-      const li = (paras) => paras.filter((p) => p.length).map((p, k) => (k ? `<p>${inline(p.join(" "))}</p>` : inline(p.join(" ")))).join("");
-      out.push(`<${ordered ? "ol" : "ul"}>${items.map((p) => `<li>${li(p)}</li>`).join("")}</${ordered ? "ol" : "ul"}>`);
-      continue;
-    }
-    const para = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|---|\||-\s|\d+\.\s)/.test(lines[i])) para.push(lines[i++].trim());
-    out.push(`<p>${inline(para.join(" "))}</p>`);
-  }
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>How to use Cloak</title><style>
-:root { color-scheme: light dark; --bg: #f7f7f4; --card: #fff; --ink: #1b2233; --muted: #5d6576; --line: #e2e4e9; --link: #3b5bdb; }
-@media (prefers-color-scheme: dark) { :root { --bg: #1d1f24; --card: #262930; --ink: #e8e6e1; --muted: #a3a7b0; --line: #393d46; --link: #8ea6ff; } }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-main { max-width: 880px; margin: 0 auto; padding: 24px 24px 64px; }
-h1 { font-size: 30px; margin: 8px 0 12px; } h2 { font-size: 22px; margin: 28px 0 8px; } h3 { font-size: 18px; margin: 20px 0 6px; }
-hr { border: 0; border-top: 1px solid var(--line); margin: 26px 0; }
-a { color: var(--link); } code { font: 14px ui-monospace, Menlo, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
-img { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; margin: 12px 0; }
-table { border-collapse: collapse; width: 100%; margin: 10px 0 14px; background: var(--card); font-size: 15px; }
-th, td { text-align: left; vertical-align: top; padding: 8px 10px; border: 1px solid var(--line); } th { font-weight: 650; }
-li { margin: 4px 0; } li p { margin: 8px 0; }
-</style></head><body><main>${out.join("\n")}</main></body></html>`;
-}

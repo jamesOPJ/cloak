@@ -85,7 +85,8 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
   and a value keeps the same placeholder for the whole conversation.
 - **AI use record**: more and more employers, clients, courts and journals ask how AI was used. Under the
   conversation, **Copy disclosure** gives a ready-to-paste statement ("drafted with the help of Google Gemini …
-  Cloak replaced 4 private details on this computer … the cloud model received only the placeholder text") and
+  Cloak replaced 4 private details on this computer … the real values of the replaced details never left this
+  computer") and
   **Download full record** saves an HTML file with the models, the checks that ran, and the whole exchange exactly as
   sent and received. Every value Cloak replaced appears only as its placeholder, and both say how many details you
   chose to leave visible, so both can be shared. It documents the process; it is not a cryptographic proof.

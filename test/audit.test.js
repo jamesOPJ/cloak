@@ -230,5 +230,35 @@ test("F023: accented names are found from a plain-spelled answer and flagged by 
 test("answers that say 'no names' in words count as NONE", () => {
   for (const raw of ["There are no names in this text.", "No names found.", "None found.", "No person, company or address.", "Nothing to list.", "N/A"])
     assert.equal(R.unreadableNameAnswer(raw, "what can i do"), false, raw);
-  assert.equal(R.unreadableNameAnswer("There are no names. PERSON: Bob", "ask Bob"), false, "a labeled line still counts");
+  assert.equal(R.unreadableNameAnswer("There are no names.\nPERSON: Bob", "ask Bob"), false, "a labeled line still counts");
+  // one line that says "no names" and then names someone is not NONE (round-3 audit F030): the check fails instead
+  assert.equal(R.unreadableNameAnswer("There are no names. PERSON: Bob", "ask Bob"), true);
+});
+// Round-3 audit F030: "NONE" was matched on the first word only, so a refusal ("No, I can't help with that.") or
+// an answer that goes on ("No company names, but there is grace liu") counted as "no names" and the text was sent.
+test("F030: a refusal or an answer that goes on is not NONE, for names and for clues", () => {
+  const text = "Kevin said Priya will call Dr. Okafor about grace liu.";
+  for (const raw of ["No, I can't help with that.", "Nothing I can do here, sorry.", "There is no way I can share personal data.",
+    "No company names, but there is grace liu and okafor.", "No problem! Here is the rewritten email: Kevin said ...",
+    "None of these are famous, but Kevin and Priya are named.", "No names except Kevin."])
+    assert.equal(R.unreadableNameAnswer(raw, text), true, raw);
+  for (const raw of ["NONE", "**None.**", "None found.", "No names found.", "No names, companies or addresses were found in this text.",
+    "There are no names in this text.", "The text does not contain any names.", "No, there are no names.", "N/A"])
+    assert.equal(R.unreadableNameAnswer(raw, text), false, raw);
+  const masked = "Dr. [PERSON_1], the only pediatric cardiologist in town, just had twins.";
+  assert.equal(R.unreadableClueAnswer("No names, but the only pediatric cardiologist in town and just had twins could identify her.", masked), true);
+  assert.equal(R.unreadableClueAnswer("No, I can't do that.", masked), true);
+  for (const raw of ["NONE", "No clues found.", "There are no details that could still identify someone."])
+    assert.equal(R.unreadableClueAnswer(raw, masked), false, raw);
+});
+// Round-3 audit F031: full-width symbols that are part of fixed formats (＠ ． － ＋ and the full-width space between
+// digits) were left as written, so the email, phone, card and IBAN rules matched nothing.
+test("F031: full-width symbols in emails, phones, cards and IBANs become plain, CJK text keeps its punctuation", () => {
+  const types = (s) => R.ruleSpans(R.cleanInput(s)).map((x) => x.type);
+  assert.ok(types("Write to ｇｒａｃｅ＠ｅｘａｍｐｌｅ．ｃｏｍ today.").includes("EMAIL"));
+  assert.ok(types("Call ０９１２－３４５－６７８ now.").includes("PHONE"));
+  assert.ok(types("Call ＋８８６　９１２　３４５　６７８ now.").includes("PHONE"));
+  assert.ok(types("Card ４１１１　１１１１　１１１１　１１１１ ok").includes("ACCOUNT"));
+  assert.ok(types("IBAN ＤＥ８９　３７０４　００４４　０５３２　０１３０　００").includes("ACCOUNT"));
+  assert.equal(R.cleanInput("　　第一段：客戶（王先生）．請回覆！"), "　　第一段：客戶（王先生）．請回覆！", "CJK indents and punctuation stay");
 });

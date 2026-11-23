@@ -129,8 +129,9 @@ Press **Ask cloud Gemini**. Cloak may stop once to make sure:
 | The button says | What to do |
 |---|---|
 | **Ask cloud Gemini (2 sensitive details visible)** | Fine to send; it reminds you that topics you kept are visible. |
-| **Ask cloud Gemini (1 possible name visible)** | Hide it in To check, or press again: the button becomes **Send anyway** and the second press sends it as it is. |
-| **Waiting for the name check…** | Gemini Nano is still reading. Wait a few seconds. |
+| **Ask cloud Gemini (1 possible name visible)** | Hide it in To check, or press again: the button turns red and says **Send anyway**, and the second press sends it as it is. |
+| **Waiting for the name check…** / **Checking your instruction…** | Gemini Nano is still reading your text or your instruction. Wait a few seconds. |
+| **Send as written (instruction not checked)**, in red | The on-device check of your instruction failed (the list under *What Cloak checked* says so). Read the instruction yourself: this press sends it exactly as written, and the AI use record counts it. |
 | A box to tick before sending | The on-device check failed, or a part is not English. Read the right column yourself, then tick and send. |
 
 ---
@@ -190,7 +191,7 @@ how you worked; it is not a cryptographic proof.
 | *This computer can't run Chrome's built-in AI* | Gemini Nano can't run here. | Use a computer that meets the requirements above, or watch the 2-minute demo linked on that screen. |
 | *Downloading Gemini Nano…* | First-time download. | Keep Chrome open; Cloak opens when it finishes. |
 | *On-device AI: check failed — confirm below* | Gemini Nano answered in a way Cloak could not read. | Read the right column yourself, tick the box, then send; or edit the text to check again. |
-| *Your message could not be checked for names on this computer* | Same, for your instruction or a follow-up. | Read your message; press again to send it as written (the AI use record counts it). |
+| *Your instruction could not be checked for names on this computer* (or *Your message…*) | Same, for your instruction or a follow-up. | Read it yourself. Fix it and the check runs again, or press the red **Send as written (not checked)** button to send it as it is (the AI use record counts it). |
 | *Your text changed while Cloak was checking it* | You edited while Ask was checking. | Wait for the check, then press Ask again. |
 | *Google is busy; Cloak is trying again (2 of 3)…* | Google's servers are overloaded for a moment. | Wait: Cloak tries up to three times on its own. |
 | *Cloud Gemini is busy right now* | Google's servers are overloaded for a moment. Cloak already tried three times. | Your text and conversation are still there: press again in a minute. |

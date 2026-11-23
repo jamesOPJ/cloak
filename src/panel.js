@@ -233,6 +233,7 @@ function renderSide() {
     byPh.set(ph, g);
   }
   $("sidesum").replaceChildren(busy ? "checking…" : items.length ? `${byPh.size} hidden · ${items.length} to check`
+    : instrFailed() ? el("span", { class: "warn" }, `${byPh.size} hidden · your ${instrWhat()} could not be checked`)
     : el("span", { class: "done" }, `${byPh.size} hidden · nothing left to check`));
   const ck = $("sidecheck");
   ck.replaceChildren();
@@ -573,6 +574,8 @@ function renderChecks() {
   } else if (n.state === "error") {
     add("bad", "On-device AI:", "check failed — confirm below before sending", String(n.error));
   }
+  if (instrFailed()) add("bad", `Your ${instrWhat()}:`, "could not be checked for names — read it yourself before sending",
+    String(S.instrErr?.code || S.instrErr?.message || ""));
 
   const ruleHits = S.custom.filter((c) => !S.revealed.has(c.text));
   if (ruleHits.length) add("ok", "Your rules:", `${new Set(ruleHits.map((c) => c.text.toLowerCase())).size} replaced`);
@@ -750,8 +753,10 @@ function renderAsk() {
   const action = "Ask cloud Gemini";
   const names = `${visible} possible name${visible === 1 ? "" : "s"} visible`;
   const gate = sugGate();
+  const armed = !S.instrBusy && !S.asking && hasTask && instrArmed();
   btn.textContent = S.instrBusy ? "Checking your instruction…" : S.asking ? "Asking cloud Gemini…" : waiting ? "Waiting for the name check…"
     : !hasTask ? "Write an instruction first"
+    : armed ? `Send as written (${instrWhat()} not checked)`
     : gate && S.sugAck === gate ? `Send anyway (${names})`
     : gate ? `${action} (${names})`
     : unchecked && visible ? `${action} anyway (${names})`
@@ -761,12 +766,14 @@ function renderAsk() {
   else if (!navigator.onLine) note.textContent = "You're offline. Connect to ask the cloud.";
   else if (n === "skipped" || n === "error" || confirm === "foreign") { note.textContent = "Cloak could not check everything. Review the preview before sending."; note.className = "fine center warn"; }
   else note.textContent = `Only step 2 and the instruction are sent — ${S.map.size} value${S.map.size === 1 ? "" : "s"} replaced. The answer is restored here.`;
-  if (gate && hasTask && !waiting) {
+  btn.classList.toggle("armed", armed || (!!gate && S.sugAck === gate && !S.instrBusy && !S.asking && !waiting && hasTask));
+  if (gate && hasTask && !waiting && !S.instrBusy) {
     note.textContent = S.sugAck === gate
       ? "Press again to send the words that look like names as they are, or hide them in To check first."
       : `${visible === 1 ? "A word that looks like a name is" : `${visible} words that look like names are`} still visible (marked in the preview). Hide ${visible === 1 ? "it" : "them"} in To check, or press again to send ${visible === 1 ? "it" : "them"} as ${visible === 1 ? "it is" : "they are"}.`;
     note.className = "fine center warn";
   }
+  if (hasTask && !S.asking && (armed || instrFailed()) && instrUnchecked().includes(S.task)) { note.textContent = instrNote("instruction", armed); note.className = "fine center warn"; }
   if (S.changedNote && hasText) { note.textContent = CHANGED; note.className = "fine center warn"; }
 }
 // Words that look like names are still visible and the user has not confirmed a failed check: the first press
@@ -913,7 +920,8 @@ function onInputChange(src) {
   else if (S.device !== "available") S.names = { state: "skipped", ms: null, count: 0, fixes: [], error: null };
   else if (textPending) { S.names = { ...S.names, state: "waiting", done: 0, total: 0, all: 0 }; debounce = setTimeout(runNames, 600); }
   else S.names = namesDone();
-  if (instrPending && S.device === "available") instrDebounce = setTimeout(() => checkInstructions().catch(() => {}), 1200);
+  S.instrErr = null;
+  if (instrPending && S.device === "available") instrDebounce = setTimeout(() => checkInstructions().catch((e) => { S.instrErr = e; render(); }), 1200);
   recompute();
 }
 
@@ -956,6 +964,15 @@ async function ensureInstructions() {
 }
 // The check of your instruction or message failed (the on-device AI did not answer in a way Cloak can read).
 // No dead end: the first press says so; pressing again sends it as written, and the AI use record counts it.
+// Known to have failed (not just "not checked yet"), and armed: the next press sends it as written.
+const instrFailed = () => !S.instrBusy && !!S.instrErr && instrUnchecked().length > 0;
+const instrArmed = () => S.instrFailAck !== null && S.instrFailAck === instrUnchecked().join(SEP);
+const instrWhat = () => (instrUnchecked().includes(S.task) ? "instruction" : "message");
+function instrNote(label, armed = true) {
+  const said = S.instrErr?.said ? ` (it answered: “${S.instrErr.said}”)` : "";
+  return `Your ${label} could not be checked for names on this computer${said}. ` +
+    (armed ? "Read it yourself, then press again to send it as written." : "Read it yourself before sending.");
+}
 function uncheckedGate(where, label) {
   const failed = instrUnchecked(), sig = failed.join(SEP);
   if (S.instrFailAck === sig) {
@@ -964,8 +981,8 @@ function uncheckedGate(where, label) {
     return true;
   }
   S.instrFailAck = sig;
-  const said = S.instrErr?.said ? ` (it answered: “${S.instrErr.said}”)` : "";
-  where.textContent = `Your ${label} could not be checked for names on this computer${said}. Read it yourself, then press again to send it as written.`;
+  render(); // the button now says "Send as written" in the warning colour
+  where.textContent = instrNote(label);
   where.className = where.id === "asknote" ? "fine center warn" : "fine warn";
   return false;
 }
@@ -1183,14 +1200,20 @@ function renderRevise() {
   const confirm = needsConfirm();
   btn.disabled = S.asking || S.instrBusy || !S.conv || !convFresh() || !S.revise.trim() || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
   const gate = S.revise.trim() ? replyGate() : "", k = gate ? gate.split("|").length : 0;
+  const armed = !S.instrBusy && !S.asking && !!S.revise.trim() && instrArmed() && instrUnchecked().includes(S.revise);
+  btn.classList.toggle("armed", armed || (!!gate && S.replyAck === gate && !S.asking && !waiting));
   btn.textContent = S.instrBusy && S.revise.trim() ? "Checking your message…" : S.asking ? "Sending…" : waiting && S.revise.trim() ? "Waiting for the name check…"
+    : armed ? "Send as written (not checked)"
     : gate && S.replyAck === gate ? `Send anyway (${k} possible name${k === 1 ? "" : "s"} visible)` : gate ? `Send (${k} possible name${k === 1 ? "" : "s"} visible)` : "Send";
   if (gate && !S.asking && !waiting) $("revisenote").textContent = S.replyAck === gate
     ? "Press again to send the words that look like names as they are."
     : `${k === 1 ? "A word that looks like a name is" : `${k} words that look like names are`} still visible in your message (marked above). Hide ${k === 1 ? "it" : "them"}, or press Send again to send ${k === 1 ? "it as it is" : "them as they are"}.`;
   else if (!gate && /look like a name|looks like a name/.test($("revisenote").textContent)) $("revisenote").textContent = "";
-  if (!S.asking && S.revise.trim() && confirm && !S.confirmed) $("revisenote").textContent = "Cloak could not check everything. Confirm in step 3 first.";
-  else if (!S.asking && $("revisenote").textContent.startsWith("Cloak could not")) $("revisenote").textContent = "";
+  if (!S.asking && !S.instrBusy && S.revise.trim() && (armed || instrFailed()) && instrUnchecked().includes(S.revise)) {
+    $("revisenote").textContent = instrNote("message", armed);
+    $("revisenote").className = "fine warn";
+  } else if (!S.asking && S.revise.trim() && confirm && !S.confirmed) $("revisenote").textContent = "Cloak could not check everything. Confirm in step 3 first.";
+  else if (!S.asking && /^(Cloak could not|Your message could not be checked)/.test($("revisenote").textContent)) $("revisenote").textContent = "";
 }
 
 // ---------- device setup ----------
