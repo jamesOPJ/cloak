@@ -2,7 +2,7 @@
   "parameters": {
     "names_prompt": {
       "defaultValue": {
-        "value": "List every person's name, company or organization name, and street address in the text below.\nWrite one item per line, starting with its kind, exactly like this:\nPERSON: <name>\nORG: <name>\nADDRESS: <address>\nCopy each name exactly as written in the text. Do not list job titles, departments or generic words. Output only the list.\n\nTEXT:\n{text}"
+        "value": "List every person's name, company or organization name, and street address in the text below.\nWrite one item per line, starting with its kind, exactly like this:\nPERSON: <name>\nORG: <name>\nADDRESS: <address>\nCopy each name exactly as written in the text. Do not list job titles, departments or generic words. If there are none, write NONE. Output only the list.\n\nTEXT:\n{text}"
       },
       "valueType": "STRING",
       "description": "On-device (Gemini Nano): find people, organizations and addresses. Must contain {text}."

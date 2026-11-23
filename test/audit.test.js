@@ -78,7 +78,7 @@ test("F004: an answer that is neither a list nor 'none' counts as a failed check
   assert.equal(R.unreadableNameAnswer("I'm sorry, but I can't help with that request.", text), true);
   assert.equal(R.unreadableNameAnswer("Sure! Let me know if you need anything else.", text), true);
   assert.equal(R.unreadableNameAnswer("None", text), false);
-  assert.equal(R.unreadableNameAnswer("", text), false);
+  assert.equal(R.unreadableNameAnswer("", text), true, "a blank answer is not 'no names' (the prompt asks for NONE)");
   assert.equal(R.unreadableNameAnswer("PERSON: Daniel Okafor", text), false);
   assert.equal(R.unreadableNameAnswer("Daniel Okafor\nMargaret Chen", text), false, "plain names that are in the text are fine");
   assert.equal(R.unreadableNameAnswer("PERSON: Marvin Okafor", text), false, "a labeled near-miss is repaired elsewhere, not a format problem");
@@ -175,4 +175,54 @@ test("AI use record: no private values, counts the hidden kinds, escapes the tex
   assert.match(d, /answers were restored/);
   assert.ok(!html.includes("<script>alert(1)</script>") && html.includes("&lt;script&gt;"), "text is escaped");
   assert.match(html, /Names found on this computer/);
+});
+
+// Audit round 2 (2026-11-23)
+// F015/F023: invisible characters and full-width letters let a name slip past every check.
+test("F015/F023: text is cleaned of invisible characters, composed (NFC) and full-width letters are made plain", () => {
+  const dirty = "Dan\u00ADiel Oka\u200Bfor, Mar\u2060garet Ch\u200Den\uFEFF and \uFF24\uFF41\uFF4E\uFF49\uFF45\uFF4C; Jose\u0301.";
+  assert.equal(R.cleanInput(dirty), "Daniel Okafor, Margaret Chen and Daniel; Jos\u00e9.");
+  assert.equal(R.cleanInput("客戶，請於３月１日前回覆。"), "客戶，請於3月1日前回覆。", "CJK punctuation is kept; only full-width letters and digits change");
+  assert.equal(R.cleanInput("plain text"), "plain text");
+});
+// F019: a blank answer or an echo of the prompt's template is not "no names".
+test("F019: an echoed template counts as a failed check", () => {
+  const text = "Daniel Okafor met Margaret Chen.";
+  assert.equal(R.unreadableNameAnswer("PERSON: <name>\nORG: <name>\nADDRESS: <address>", text), true);
+  assert.equal(R.unreadableNameAnswer("   \n  ", text), true);
+  assert.equal(R.unreadableNameAnswer("NONE", text), false);
+});
+// F020: the clue check must not say "none found" when it could not read the answer.
+test("F020: an unreadable clue answer is a failed check, a real NONE is not", () => {
+  const masked = "Dr. [PERSON_1], the only pediatric cardiologist at [ORG_1], is out.";
+  assert.equal(R.unreadableClueAnswer("", masked), true);
+  assert.equal(R.unreadableClueAnswer("I'm sorry, I can't help with that.", masked), true);
+  assert.equal(R.unreadableClueAnswer("CLUE: <exact words>", masked), true);
+  assert.equal(R.unreadableClueAnswer("The text mentions a doctor's specialty and workplace.", masked), true);
+  assert.equal(R.unreadableClueAnswer("NONE", masked), false);
+  assert.equal(R.unreadableClueAnswer("CLUE: the only pediatric cardiologist at [ORG_1]", masked), false);
+});
+// F018: the disclosure and the record only promise what is true.
+test("F018: details sent as written (by the author's choice) are stated, and words from your rules count as replaced", () => {
+  const conv = { allMap: new Map([["[PERSON_1]", "Sarah Lin"], ["the client", "Acme Corp"]]),
+    turns: [{ role: "user", at: 1, content: "Rewrite.\n\n---\n[PERSON_1] asked the client about Bob Smith." }, { role: "model", at: 2, raw: "Done." }] };
+  const r = buildRecord(conv, { version: "x", cloudModel: "m", asIs: 1 });
+  const d = disclosure(r), html = recordHtml(r);
+  assert.equal(r.hidden, 2, "the rule word counts as a replacement");
+  assert.ok(!/never the real values/.test(d) && /1 detail the author chose to leave visible was sent as written/.test(d), d);
+  assert.ok(!/contains no private values/.test(html) && /left visible by the author/.test(html), "record header is honest");
+  const r0 = buildRecord(conv, { version: "x", cloudModel: "m", asIs: 0 });
+  assert.match(disclosure(r0), /the real values of the replaced details never left this computer/);
+  assert.ok(!html.includes("Sarah Lin") && !html.includes("Acme Corp"), "replaced values still never appear");
+});
+// F023 (rest): accented names. The model may answer with the plain spelling, and the "looks like a name" net
+// only knew A–Z, so "José García" was never flagged.
+test("F023: accented names are found from a plain-spelled answer and flagged by the name net", () => {
+  const text = "Dańiel Okafoŕ approved it. Ask José García too.";
+  const g = R.groundSpans(text, R.parseNameList("PERSON: Daniel Okafor")).ok;
+  assert.deepEqual(g.map((x) => x.text), ["Dańiel Okafoŕ"]);
+  assert.equal(R.mask(text, g).masked, "[PERSON_1] approved it. Ask José García too.");
+  assert.ok(R.suggestions("[PERSON_1] approved it. Ask José García too.").includes("José García"));
+  const s2 = R.suggestions("Ask Zoë Müller and Søren Ødegaard.");
+  assert.ok(s2.includes("Zoë Müller") && s2.includes("Søren Ødegaard"), JSON.stringify(s2));
 });

@@ -20,7 +20,7 @@ export const DEFAULTS = {
     "Write one item per line, starting with its kind, exactly like this:\n" +
     "PERSON: <name>\nORG: <name>\nADDRESS: <address>\n" +
     "Copy each name exactly as written in the text. Do not list job titles, departments or generic words. " +
-    "Output only the list.\n\nTEXT:\n{text}",
+    "If there are none, write NONE. Output only the list.\n\nTEXT:\n{text}",
   // Sensitive topics: offered for hiding, never hidden automatically. "private topics" is also how the e2e fake spots it.
   // "One line for EACH phrase": with "for each one you find", Nano answered one line per kind on a real Mac.
   topics_prompt:
@@ -246,7 +246,7 @@ async function runChunks(promptKey, text, onChunk) {
       const t0 = performance.now();
       const r = await onDevice(() => localModel().generateContent(prompt.replace("{text}", () => part)));
       hit = { raw: r.response.text(), ms: Math.round(performance.now() - t0), source: r.response.inferenceSource || source };
-      chunkCache.set(part, hit);
+      if (hit.raw.trim()) chunkCache.set(part, hit); // a blank answer is asked again next time, not remembered
       if (chunkCache.size > 300) chunkCache.delete(chunkCache.keys().next().value);
       ms += hit.ms;
       onChunk?.(++done, todo, parts.length, hit.ms);

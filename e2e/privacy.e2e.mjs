@@ -766,7 +766,8 @@ try {
   // AI use record: shown with the conversation; the downloaded file has the exchange as sent (placeholders) and no private value.
   {
     const shown = await page.evaluate(() => document.getElementById("recordrow").checkVisibility());
-    await page.click("#recorddl");
+    // a programmatic click: a real one can miss while the answer is still smooth-scrolling into view
+    await page.evaluate(() => document.getElementById("recorddl").click());
     await wait(() => document.getElementById("recorddl").dataset.url, null, 10000);
     const html = await page.evaluate(async () => (await fetch(document.getElementById("recorddl").dataset.url)).text());
     const secrets = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...INSTR_ONLY].filter((v) => v.length > 3);

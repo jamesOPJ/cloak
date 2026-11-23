@@ -5,7 +5,7 @@ import { buildRecord, disclosure, recordHtml } from "./record.js";
 import {
   ruleSpans, groundSpans, parseNameList, repairNearMisses, mask, unmask, droppedPlaceholders,
   suggestions, occursIn, guessType, TYPES, customSpans, validGroups, unsupportedRuns, userType,
-  unreadableNameAnswer, caseVariants, sensitiveRestored, parseClueList, clueCandidates,
+  unreadableNameAnswer, caseVariants, sensitiveRestored, parseClueList, clueCandidates, unreadableClueAnswer, cleanInput,
   alignedRows, nameParts, isGeneric, wordDiff, describeDropped, alignRows,
   parseTopicList, groundTopics, topicRuleSpans, uncoveredIn, describeTypes, TOPIC_TYPES,
   listSpans, validLists, parseTable, looksLikeHeader, nameColumn, cleanEntries, codeName, nameClusters, LIST_KINDS, inlineDiff, mergeTopics,
@@ -32,7 +32,7 @@ const S = {
   text: "", task: "", revise: "", taskMode: "custom", doc: SEP + SEP, maskedTask: "", maskedRevise: "", saved: [],
   conv: null, // { key, original, masked, versions: [{ raw, map, noRestore, sent, ms, source }], cur } // no built-in instructions: the user writes (and can save) their own
   rule: [], model: [], repair: [], user: [],
-  clues: [], clueState: "idle", clueSeq: -1, clueMs: 0, clueError: null, // indirect clues, checked on this computer on request
+  clues: [], clueState: "idle", clueFor: null, clueMs: 0, clueError: null, // indirect clues, checked on this computer on request (clueFor = the hidden text checked)
   groups: [], custom: [], noRestore: new Set(),
   revealed: new Set(),
   device: "checking", warm: false, progress: null,
@@ -442,19 +442,21 @@ function visibleClues() {
 // Deliberately not the cloud: asking the cloud would send the very clues it finds.
 async function checkClues() {
   if (S.device !== "available" || S.clueState === "running" || !S.masked.trim()) return;
-  const seq = S.seq, masked = S.masked, t0 = performance.now();
+  const masked = S.masked, t0 = performance.now();
   S.clueState = "running";
   render();
   try {
     const r = await AI.findClues(masked);
-    if (seq !== S.seq) { S.clueState = "idle"; render(); return; } // the text changed meanwhile: check again
+    if (S.masked !== masked) { S.clueState = "idle"; render(); return; } // what the cloud would get changed meanwhile: check again
+    if (unreadableClueAnswer(r.raw, masked)) throw Object.assign(new Error("the on-device AI answered in a way Cloak could not read"), { code: "unreadable answer" });
     S.clues = clueCandidates(masked, parseClueList(r.raw));
     S.clueMs = Math.round(performance.now() - t0);
-    S.clueSeq = seq;
+    S.clueFor = masked;
     S.clueState = "done";
   } catch (e) {
     S.clueState = "error";
     S.clueError = e?.code || e?.message || "unknown error";
+    S.clueFor = masked;
   }
   render();
 }
@@ -613,7 +615,7 @@ function renderChecks() {
       const about = "Gemini Nano reads the hidden version on this computer and points out details that could still identify someone: " +
         "a role at a place, a rare event, a small group. Nothing is sent. You decide what to hide under To check.";
       const btn = (label) => el("button", { class: "ghost", id: "checkclues", onclick: checkClues }, label);
-      const vc = visibleClues(), stale = S.clueSeq !== S.seq;
+      const vc = visibleClues(), stale = S.clueFor !== S.masked; // typing the instruction does not make it stale
       if (S.clueState === "running") add("busy", "Indirect clues:", "checking on this computer…", about);
       else if (S.clueState === "error") add("warn", "Indirect clues:", "check failed", `${S.clueError}\n\n${about}`, btn("Try again"));
       else if (S.clueState === "done" && !stale)
@@ -878,6 +880,13 @@ async function checkInstructions() {
 let debounce, instrDebounce;
 // src === "revise": typing a revision keeps the current answer on screen.
 function onInputChange(src) {
+  for (const id of ["text", "task", "revise"]) {
+    const e = $(id), clean = cleanInput(e.value);
+    if (clean === e.value) continue;
+    const at = Math.max(0, (e.selectionStart ?? clean.length) - (e.value.length - clean.length));
+    e.value = clean; // invisible characters out, accents composed, full-width letters plain (see cleanInput)
+    try { if (document.activeElement === e) e.setSelectionRange(at, at); } catch { /* not focusable */ }
+  }
   S.text = $("text").value;
   S.task = $("task").value;
   S.revise = $("revise").value;
@@ -959,7 +968,10 @@ async function sendConversation() {
   renderThread(true);
   try {
     const turns = S.conv.turns.map((t) => ({ role: t.role, text: t.role === "user" ? t.content : t.raw }));
-    return await AI.chatCloud(turns);
+    // the table this message was sent with: the answer is restored with it even if the text changes meanwhile
+    const sent = { map: new Map([...(S.conv.allMap || []), ...S.map]), noRestore: new Set(S.noRestore) };
+    const r = await AI.chatCloud(turns);
+    return { ...r, sent };
   } finally {
     S.asking = false;
     renderAsk();
@@ -970,23 +982,28 @@ async function sendConversation() {
 function checksForRecord() {
   const all = allTopics().length, vt = visibleTopics().length, vs = visibleSuggestions().length;
   const out = [
-    ["Sensitive topics (health, legal, deals, beliefs)", all ? `${all} found, ${all - vt} hidden, ${vt} left visible by the author` : "none found"],
-    ["Indirect clues (details that could identify someone)", S.clueState === "done" && S.clueSeq === S.seq
-      ? `checked on this computer: ${S.clues.length} found, ${visibleClues().length} left visible by the author` : "not checked"],
+    ["Sensitive topics (health, legal, deals, beliefs)", S.topicError ? "check failed" : all ? `${all} found, ${all - vt} hidden, ${vt} left visible by the author` : "none found"],
+    ["Indirect clues (details that could identify someone)", S.clueFor !== S.masked ? "not checked" : S.clueState === "error" ? "check failed"
+      : S.clueState === "done" ? `checked on this computer: ${S.clues.length} found, ${visibleClues().length} left visible by the author` : "not checked"],
     ["Words that look like names", !vs ? "none left visible" : needsConfirm() ? `${vs} sent as they are (the author confirmed the preview)` : `${vs} sent as they are, after the author pressed Send anyway`],
   ];
   if (needsConfirm() === "error") out.push(["On-device check", "failed; the author checked the preview and confirmed before sending"]);
   if (needsConfirm() === "foreign") out.push(["Non-English text", "could not be checked; the author hid it or confirmed before sending"]);
   return out;
 }
-const recordMeta = () => ({ version: chrome.runtime.getManifest().version, cloudModel: AI.cloudModelName(), checks: S.conv?.checks || [] });
+const recordMeta = () => ({ version: chrome.runtime.getManifest().version, cloudModel: AI.cloudModelName(), checks: S.conv?.checks || [], asIs: S.conv?.asIs?.size || 0 });
+// Details the author knowingly sent as written: possible names, kept topics and clues, values shown on purpose.
+function sentAsIs(masked) {
+  return [...visibleSuggestions().filter((t) => occursIn(masked, t)), ...visibleTopics().map((t) => t.text).filter((t) => occursIn(masked, t)),
+    ...visibleClues().filter((t) => occursIn(masked, t)), ...[...S.revealed].filter((t) => occursIn(masked, t))];
+}
 
 function addAnswer(r) {
   const c = S.conv;
   const prevAi = [...c.turns].reverse().find((t) => t.role === "model");
   // every placeholder used so far in this conversation can be restored, also one no longer in the text
-  c.allMap = new Map([...(c.allMap || []), ...S.map]);
-  c.turns.push({ role: "model", at: Date.now(), raw: r.text, map: new Map(c.allMap), noRestore: new Set(S.noRestore), ms: r.ms, source: r.source,
+  c.allMap = new Map([...(c.allMap || []), ...(r.sent?.map || S.map)]);
+  c.turns.push({ role: "model", at: Date.now(), raw: r.text, map: new Map(c.allMap), noRestore: new Set(r.sent?.noRestore || S.noRestore), ms: r.ms, source: r.source,
     base: prevAi ? unmask(prevAi.raw, prevAi.map, prevAi.noRestore) : c.original, baseName: prevAi ? "the previous answer" : "your text" });
   $("result").hidden = false;
   renderThread();
@@ -1017,6 +1034,7 @@ async function ask() {
   if (gate && S.sugAck !== gate) { S.sugAck = gate; renderAsk(); return; }
   const masked = S.masked, task = S.maskedTask.trim();
   S.conv = { key: S.text + SEP + S.task, original: S.text, masked, assign: new Map(S.assign), allMap: new Map(S.map), checks: checksForRecord(),
+    asIs: new Set(sentAsIs(`${task}\n${masked}`)),
     turns: [{ role: "user", kind: "first", at: Date.now(), task, text: masked, content: `${task}\n\n---\n${masked}` }] };
   $("result").hidden = false;
   try {
@@ -1035,6 +1053,7 @@ async function reply(kind, masked, original) {
   const c = S.conv;
   if (!c || !convFresh() || !masked.trim()) return;
   c.turns.push({ role: "user", kind, at: Date.now(), content: masked.trim(), original });
+  for (const t of sentAsIs(masked)) c.asIs.add(t);
   c.assign = new Map(S.assign); // the numbers this message was sent with stay fixed for the rest of the conversation
   if (kind === "follow") { $("revise").value = ""; onInputChange("revise"); } // the message is now part of the conversation
   $("revisenote").textContent = "";
@@ -1127,12 +1146,23 @@ function renderThread(waiting = false) {
   $("recordrow").hidden = waiting || !c.turns.some((t) => t.role === "model");
 }
 
+// Words in your message that look like names: the first press points at them, the second sends them as they are.
+function replyGate() {
+  if (needsConfirm()) return "";
+  return suggestions(S.maskedRevise).filter((t) => !S.revealed.has(t)).join("|");
+}
 function renderRevise() {
   const n = S.names.state, btn = $("revisebtn");
   const waiting = n === "running" || n === "waiting";
   const confirm = needsConfirm();
   btn.disabled = S.asking || S.instrBusy || !S.conv || !convFresh() || !S.revise.trim() || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
-  btn.textContent = S.instrBusy && S.revise.trim() ? "Checking your message…" : S.asking ? "Sending…" : waiting && S.revise.trim() ? "Waiting for the name check…" : "Send";
+  const gate = S.revise.trim() ? replyGate() : "", k = gate ? gate.split("|").length : 0;
+  btn.textContent = S.instrBusy && S.revise.trim() ? "Checking your message…" : S.asking ? "Sending…" : waiting && S.revise.trim() ? "Waiting for the name check…"
+    : gate && S.replyAck === gate ? `Send anyway (${k} possible name${k === 1 ? "" : "s"} visible)` : gate ? `Send (${k} possible name${k === 1 ? "" : "s"} visible)` : "Send";
+  if (gate && !S.asking && !waiting) $("revisenote").textContent = S.replyAck === gate
+    ? "Press again to send the words that look like names as they are."
+    : `${k === 1 ? "A word that looks like a name is" : `${k} words that look like names are`} still visible in your message (marked above). Hide ${k === 1 ? "it" : "them"}, or press Send again to send ${k === 1 ? "it as it is" : "them as they are"}.`;
+  else if (!gate && /look like a name|looks like a name/.test($("revisenote").textContent)) $("revisenote").textContent = "";
   if (!S.asking && S.revise.trim() && confirm && !S.confirmed) $("revisenote").textContent = "Cloak could not check everything. Confirm in step 3 first.";
   else if (!S.asking && $("revisenote").textContent.startsWith("Cloak could not")) $("revisenote").textContent = "";
 }
@@ -1577,6 +1607,8 @@ const sendReply = async () => {
   if (!(await ensureInstructions())) { $("revisenote").textContent = "Your message could not be checked for names. Try again."; return; }
   if (seq !== S.seq) { render(); $("revisenote").textContent = "Your message changed while Cloak was checking it. Press Send again."; return; }
   if (S.splitError || (needsConfirm() && !S.confirmed)) { render(); return; }
+  const gate = replyGate();
+  if (gate && S.replyAck !== gate) { S.replyAck = gate; renderRevise(); return; }
   reply("follow", S.maskedRevise, S.revise);
 };
 $("revisebtn").addEventListener("click", sendReply);

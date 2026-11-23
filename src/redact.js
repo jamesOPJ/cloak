@@ -330,6 +330,14 @@ const CLUE_TAIL = /^(?:at|in|of|for|from|with|to|on|by|and|or|the|a|an|our|their
 const CLUE_HEAD = /^(?:at|in|of|for|from|with|to|on|by|and|or|who|which|that|is|was)$/i;
 // The visible words of each clue as they stand in the hidden version, cut at placeholders and at edge words, so
 // "Hide" hides exactly them: "the only pediatric cardiologist at [ORG_1]" -> "the only pediatric cardiologist".
+// The clue check answered, but with neither clues found in the text nor NONE (a refusal, prose, the template
+// echoed back): that is a failed check, not "none found".
+export function unreadableClueAnswer(raw, masked) {
+  const lines = answerLines(raw);
+  if (!lines.length) return true;
+  if (lines.every((l) => NONE_LINE.test(l))) return false;
+  return !clueCandidates(masked, parseClueList(raw)).length;
+}
 export function clueCandidates(masked, clues) {
   const out = [];
   for (const c of clues) {
@@ -345,6 +353,20 @@ export function clueCandidates(masked, clues) {
   return out.slice(0, 12);
 }
 
+// Find t in text ignoring accents; returns the text as written there, or null.
+const foldAccents = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function foldedFind(text, t) {
+  const ft = foldAccents(t);
+  let folded = "";
+  const at = [];
+  for (let i = 0; i < text.length; i++) for (const ch of foldAccents(text[i])) { folded += ch; at.push(i); }
+  if (folded === text && ft === t) return null; // no accents on either side: nothing more to find
+  const m = spanRegex(ft).exec(folded);
+  if (!m) return null;
+  const hit = text.slice(at[m.index], at[m.index + m[0].length - 1] + 1);
+  return occursIn(text, hit) ? hit : null;
+}
+
 // Keep only model spans that really occur in the text (models sometimes invent or paraphrase).
 export function groundSpans(text, spans, by = "model") {
   const ok = [], invented = [];
@@ -352,7 +374,10 @@ export function groundSpans(text, spans, by = "model") {
     const t = String(s?.text || "").trim().replace(/^["'“”‘’]+|["'“”‘’.,;:]+$/g, "");
     if (t.length < 2) continue;
     const type = TYPES.includes(s?.type) ? s.type : guessType(t);
-    (occursIn(text, t) ? ok : invented).push({ text: t, type, by });
+    if (occursIn(text, t)) { ok.push({ text: t, type, by }); continue; }
+    // the model wrote the name without its accents ("Daniel Okafor" for "Dańiel Okafoŕ"): hide it as written
+    const asWritten = foldedFind(text, t);
+    (asWritten ? ok : invented).push({ text: asWritten || t, type, by });
   }
   // "Hope" listed next to "Hope Davis": a first name that is also an English word would hide "Hope you are
   // well"; the full name already covers the person.
@@ -417,9 +442,25 @@ function parseNameLines(raw) {
 // The model answered, but with neither a list nor "none" (a refusal, a chat reply, another format): that is not
 // "no names in this text", so the check must count as failed instead of passing everything through.
 export function unreadableNameAnswer(raw, text) {
+  if (!String(raw || "").trim()) return true; // no answer at all: the prompt asks for NONE when there are none
+  if (answerLines(raw).every((l) => NONE_LINE.test(l))) return false;
   const items = parseNameLines(raw);
-  if (!items.length || items.some((x) => x.labeled)) return false;
+  if (!items.length) return true; // only the prompt's own template echoed back ("PERSON: <name>")
+  if (items.some((x) => x.labeled)) return false;
   return !groundSpans(text, items).ok.length;
+}
+const NONE_LINE = /^(?:none|n\/a|no (?:names|entities|clues?))\.?$/i;
+const answerLines = (raw) => String(raw || "").split("\n")
+  .map((l) => l.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean);
+
+// Text from anywhere (typed, pasted, right-clicked, read from a file) is cleaned before any check: invisible
+// characters inside a word (soft hyphen, zero-width space/joiner, word joiner, BOM) would let "Dan\u00ADiel" slip
+// past every check; accents are composed (NFC); full-width Latin letters and digits become plain ones.
+// Punctuation, including full-width CJK punctuation, is left as written.
+const INVISIBLE = /[\u00AD\u200B-\u200D\u2060\uFEFF]/g;
+export function cleanInput(s) {
+  return String(s ?? "").replace(INVISIBLE, "").normalize("NFC")
+    .replace(/[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
 }
 
 // The on-device model sometimes returns a near-miss of a name that IS in the text
@@ -428,7 +469,10 @@ export function unreadableNameAnswer(raw, text) {
 // capitalized phrase(s) in the text that share one of its distinctive words.
 const NOT_NAME = new Set(["The", "A", "An", "Dr", "Mr", "Mrs", "Ms", "Mx", "Prof", "Hi", "Hello", "Dear", "Please",
   "Patient", "Customer", "Client", "Our", "Her", "His", "Their", "My", "Your", "Best", "Regards", "Thanks", "Inc", "LLC", "Ltd", "Co"]);
-const CAP = "[A-Z][A-Za-z'’-]+";
+// Latin letters with accents count as letters ("José García", "Zoë Müller", "Søren"): A–Z alone missed them.
+const LATIN = "A-Za-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F";
+const CAP = `[A-Z\\u00C0-\\u00D6\\u00D8-\\u00DE\\u0100-\\u024F][${LATIN}'’-]+`;
+const WL = `(?<![${LATIN}])`, WR = `(?![${LATIN}])`; // word edges that know accented letters
 // Capitalized words that are common in business text and say nothing about who or which company.
 const COMMON_WORDS = new Set(("Division Department Dept Resources Human Team Group Office Center Centre Unit Section Ext Extension " +
   "Project Program Programme Manager Director Officer Assistant Senior Junior Lead Head Chief Vice President Committee Board " +
@@ -452,10 +496,10 @@ export function repairNearMisses(text, invented) {
     if (!["PERSON", "ORG"].includes(s.type)) continue;
     // Only repair things shaped like a name: 1-5 capitalized words, no digits, @, | or commas.
     if (!/^[A-Z][A-Za-z'’.&-]*(?:\s+[A-Z&][A-Za-z'’.&-]*){0,4}$/.test(s.text)) continue;
-    const words = (s.text.match(new RegExp(`\\b${CAP}\\b`, "g")) || [])
+    const words = (s.text.match(new RegExp(`${WL}${CAP}${WR}`, "g")) || [])
       .filter((w) => !NOT_NAME.has(w) && !COMMON_WORDS.has(w) && w.length >= 3);
     for (const w of words) {
-      const re = new RegExp(`(?:\\b(${CAP})\\s+)?\\b${escapeRe(w)}\\b(?:\\s+(${CAP}))?`, "g");
+      const re = new RegExp(`(?:${WL}(${CAP})\\s+)?${WL}${escapeRe(w)}${WR}(?:\\s+(${CAP}))?`, "g");
       for (const m of text.matchAll(re)) {
         let phrase = m[0];
         if (m[1] && NOT_NAME.has(m[1])) phrase = phrase.slice(m[1].length).trimStart();
@@ -642,7 +686,7 @@ export function droppedPlaceholders(reply, map) {
 // Every adjacent pair is checked, so "Patient Grace Liu" still yields "Grace Liu".
 export function suggestions(masked) {
   const out = new Set();
-  const words = [...masked.matchAll(new RegExp(`\\b${CAP}\\b`, "g"))];
+  const words = [...masked.matchAll(new RegExp(`${WL}${CAP}${WR}`, "g"))];
   // ALL-CAPS words are headings ("ADDRESSEE ONLY"), not names
   const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w) && !COMMON_WORDS.has(w) && !/^[A-Z][A-Z'’-]+$/.test(w);
   for (let k = 0; k + 1 < words.length; k++) {
