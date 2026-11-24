@@ -1,4 +1,5 @@
 import * as AI from "./ai.js";
+import * as H from "./history.js";
 import { readFile, FileReadError } from "./fileread.js";
 import { appendText, fileKind } from "./filetext.js";
 import { buildRecord, disclosure, recordHtml } from "./record.js";
@@ -126,7 +127,8 @@ function renderChat() {
   for (const id of ["ask", "filepick", "filehint", "asknote"]) $(id).hidden = chat;
   $("firstbox").hidden = chat || !has;
   if (chat || !has) $("cmpwrap").hidden = true;
-  $("cmptoggle").textContent = $("cmpwrap").hidden ? "Compare sentence by sentence" : "Hide the comparison";
+  $("textpreview").hidden = !$("cmpwrap").hidden; // the table takes the preview's place, inside the same box
+  $("cmptoggle").textContent = $("cmpwrap").hidden ? "Compare sentence by sentence" : "Back to the preview";
   $("cmptoggle").setAttribute("aria-expanded", String(!$("cmpwrap").hidden));
   const n = S.names.state, cb = $("cluebtn");
   cb.hidden = !has || S.device !== "available";
@@ -265,9 +267,14 @@ function goTo(key, isPh) {
 }
 function renderSide() {
   const side = $("side");
-  side.hidden = !S.text.trim();
+  side.hidden = false; // always there: Your rules and Lists can be set up before any text
   requestAnimationFrame(placeSide); // the table may have changed height
-  if (side.hidden) return;
+  if (!S.text.trim()) {
+    $("sidesum").textContent = "nothing yet: what Cloak hides appears here as you type";
+    $("sidecheck").replaceChildren();
+    $("sidegroups").replaceChildren();
+    return;
+  }
   const n = S.names.state;
   const busy = n === "running" || n === "waiting";
   const items = busy ? [] : toCheck();
@@ -1142,6 +1149,106 @@ function addAnswer(r) {
   renderThread();
   // you are at the reply box or at step 3: bring the new answer's first line into view
   requestAnimationFrame(() => $("thread").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  persistChat();
+}
+
+// ---------- chats: saved only on this computer, opened again with everything restored ----------
+// What is saved: the conversation as sent and received, the real values behind its placeholders (so answers can be
+// restored), your text, and the checks' results for it (so opening a chat needs no new on-device run and every value
+// keeps its placeholder). Nothing of it is ever sent.
+async function persistChat() {
+  const c = S.conv;
+  if (!c || prefs.history === false) return;
+  c.id ||= crypto.randomUUID();
+  const names = [S.text, ...histParts()].filter((p) => nameCache.has(p)).map((p) => [p, nameCache.get(p)]);
+  const first = String(c.masked || "").split("\n").map((l) => l.trim()).find(Boolean) || "Chat"; // placeholders, no real names
+  try {
+    await H.saveChat({ id: c.id, title: first.slice(0, 90), updated: Date.now(),
+      data: { v: 1, conv: c, original: S.text, user: S.user, revealed: S.revealed, topicsKept: S.topicsKept, checked: S.checked, names } });
+    S.chatId = c.id;
+    chatsNote("");
+  } catch (e) { chatsNote(`This chat could not be saved on this computer: ${e?.message || e}`); }
+  renderChats();
+}
+async function openChat(id) {
+  if (S.asking || S.instrBusy) return;
+  let rec = null;
+  try { rec = await H.loadChat(id); } catch { /* reported below */ }
+  if (!rec) { chatsNote("This chat could not be opened."); renderChats(); return; }
+  const d = rec.data;
+  for (const [p, e] of d.names || []) nameCache.set(p, e);
+  S.user = d.user || [];
+  S.revealed = d.revealed || new Set();
+  S.topicsKept = d.topicsKept || new Set();
+  S.checked = d.checked || new Map();
+  Object.assign(S, { clues: [], clueState: "idle", clueFor: null, sugAck: null, replyAck: null, instrFailAck: null });
+  S.conv = d.conv;
+  S.chatId = id;
+  $("task").value = "";
+  $("revise").value = "";
+  setText(d.original); // every check comes from the saved results: no new on-device run, same placeholders
+  renderThread();
+  render();
+  renderChats();
+  if (matchMedia("(max-width: 1100px)").matches) setChatsOpen(false, false);
+  requestAnimationFrame(() => $("thread").lastElementChild?.scrollIntoView({ block: "end" }));
+}
+function newChat() {
+  S.conv = null;
+  S.chatId = null;
+  S.textOpen = true;
+  setText("");
+  renderChats();
+  $("text").focus();
+}
+async function removeChat(id) {
+  try { await H.deleteChat(id); } catch (e) { chatsNote(`Could not delete it: ${e?.message || e}`); }
+  if (id === S.chatId) newChat(); else renderChats();
+}
+const chatsNote = (t) => { $("chatsnote").textContent = t; };
+const chatWhen = (t) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+async function renderChats() {
+  let chats = [];
+  try { chats = await H.listChats(); } catch { chatsNote("Saved chats are not available in this window."); }
+  $("chatlist").replaceChildren(...(chats.length
+    ? chats.map((c) => el("div", { class: `chatitem${c.id === S.chatId ? " on" : ""}` },
+      el("button", { class: "chatopen", title: "Open this chat", onclick: () => openChat(c.id) },
+        el("span", { class: "chattitle" }, c.title), el("span", { class: "fine" }, chatWhen(c.updated))),
+      el("button", { class: "iconbtn chatdel", title: "Delete this chat from this computer", "aria-label": "Delete this chat",
+        onclick: (e) => { // a second press within 3 s deletes: one stray click must not lose a chat
+          const b = e.currentTarget;
+          if (b.dataset.armed) return removeChat(c.id);
+          b.dataset.armed = "1"; b.textContent = "Delete?"; b.classList.add("armed");
+          setTimeout(() => { delete b.dataset.armed; b.textContent = "×"; b.classList.remove("armed"); }, 3000);
+        } }, "×")))
+    : [el("p", { class: "fine" }, prefs.history === false ? "Saving chats is off." : "No chats yet. A chat is saved here, on this computer, after its first answer.")]));
+  $("chatsclear").disabled = !chats.length;
+  $("chatsave").checked = prefs.history !== false;
+}
+function setChatsOpen(open, remember = true) {
+  if (remember) { prefs.chatsOpen = open; savePrefs(); } // only the user's own choice is remembered, not the default
+  document.body.classList.toggle("chatsopen", open);
+  $("chatsbtn").setAttribute("aria-expanded", String(open));
+  placeSide();
+}
+{
+  setChatsOpen(prefs.chatsOpen ?? !matchMedia("(max-width: 1100px)").matches, false);
+  $("chatsbtn").addEventListener("click", () => setChatsOpen(!document.body.classList.contains("chatsopen")));
+  $("chatsnew").addEventListener("click", () => { newChat(); if (matchMedia("(max-width: 1100px)").matches) setChatsOpen(false, false); });
+  $("chatsave").addEventListener("change", (e) => { prefs.history = e.target.checked; savePrefs(); renderChats(); });
+  let armed = null;
+  $("chatsclear").addEventListener("click", async () => {
+    if (!armed) { // a second click within 4 s deletes everything
+      $("chatsclear").textContent = "Click again to delete all chats";
+      armed = setTimeout(() => { armed = null; $("chatsclear").textContent = "Delete all chats"; }, 4000);
+      return;
+    }
+    clearTimeout(armed); armed = null;
+    $("chatsclear").textContent = "Delete all chats";
+    try { await H.deleteAll(); } catch (e) { chatsNote(`Could not delete them: ${e?.message || e}`); }
+    if (S.chatId) newChat(); else renderChats();
+  });
+  renderChats();
 }
 function failNote(where, e) {
   const raw = String(e?.message || e);
@@ -1557,7 +1664,7 @@ $("text").addEventListener("blur", () => { if (S.text.trim()) { S.textOpen = fal
 $("editall").addEventListener("click", () => { S.textOpen = true; renderTextStep(); autosize(); $("text").focus(); });
 $("cleartext").addEventListener("click", () => { S.textOpen = true; setText(""); $("text").focus(); });
 // chat layout: a new conversation, the indirect-clue check, the sentence-by-sentence table, Ctrl/Cmd+Enter sends
-$("newchat").addEventListener("click", () => { S.conv = null; S.textOpen = true; setText(""); $("text").focus(); });
+$("newchat").addEventListener("click", () => newChat());
 $("cluebtn").addEventListener("click", () => checkClues());
 $("cmptoggle").addEventListener("click", () => {
   $("cmpwrap").hidden = !$("cmpwrap").hidden;

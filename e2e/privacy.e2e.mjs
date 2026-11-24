@@ -907,6 +907,22 @@ try {
     const fresh = await page.evaluate(() => ({ chatting: document.body.classList.contains("chatting"), text: document.getElementById("text").value,
       intro: document.getElementById("intro").checkVisibility(), thread: document.getElementById("result").checkVisibility() }));
     (!fresh.chatting && fresh.text === "" && fresh.intro && !fresh.thread) ? pass("New chat starts over with an empty box") : fail(`new chat: ${JSON.stringify(fresh)}`);
+    // Chats: saved only on this computer; opened again with the answers restored and the same placeholders; two presses delete
+    const TITLE = "Rewrite this politely and keep every detail:";
+    const items = () => page.evaluate(() => [...document.querySelectorAll("#chatlist .chattitle")].map((e) => e.textContent));
+    (await items()).includes(TITLE) ? pass("the chat is saved in Chats (its title has no names: placeholders only)") : fail(`chat not in Chats: ${JSON.stringify(await items())}`);
+    await page.evaluate((t) => [...document.querySelectorAll("#chatlist .chatitem")].find((i) => i.querySelector(".chattitle").textContent === t).querySelector(".chatopen").click(), TITLE);
+    await wait(() => document.body.classList.contains("chatting") && document.querySelectorAll("#thread .bubble.ai:not(.typing)").length >= 2, null, 20000).catch(() => {});
+    const back = await page.evaluate(() => ({ me: document.querySelector("#thread .bubble.me")?.textContent || "", ai: [...document.querySelectorAll("#thread .bubble.ai .content")].map((e) => e.textContent),
+      record: !document.getElementById("recordrow").hidden, reply: document.getElementById("revise").checkVisibility() }));
+    (back.ai.length >= 2 && /\[PERSON_\d+\]/.test(back.me) && !CHAT_SECRETS.some((v) => back.me.includes(v)) && back.record && back.reply)
+      ? pass("opening it again shows the whole chat (as sent: placeholders), its AI use record and the reply box") : fail(`reopened chat: ${JSON.stringify(back).slice(0, 300)}`);
+    const n1 = bodies.length;
+    await page.evaluate((t) => [...document.querySelectorAll("#chatlist .chatitem")].find((i) => i.querySelector(".chattitle").textContent === t).querySelector(".chatdel").click(), TITLE);
+    const still = (await items()).includes(TITLE);
+    await page.evaluate(() => document.querySelector("#chatlist .chatdel.armed").click());
+    await new Promise((r) => setTimeout(r, 500));
+    (still && !(await items()).includes(TITLE) && bodies.length === n1) ? pass("one press on × asks; the second deletes the chat, and nothing goes over the network") : fail(`delete chat: still=${still} after=${JSON.stringify(await items())}`);
   }
 
   // The privacy assertion: nothing sensitive in ANY request body the panel ever sent.

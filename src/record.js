@@ -73,6 +73,7 @@ ${r.checks.map((c) => row(c[0], c[1])).join("\n")}
 <h2>Conversation, exactly as sent and received</h2>
 ${r.turns.map(turn).join("\n")}
 <h2>What stayed on this computer</h2>
-<p>The original text, the real values behind the placeholders and the restored answers. Cloak does not store them.</p>
+<p>The original text, the real values behind the placeholders and the restored answers. They never left this computer.
+Cloak keeps them only in its chat history in Chrome on this computer, until the chat is deleted (not at all if saving chats is turned off).</p>
 </body></html>`;
 }

@@ -3,11 +3,14 @@
 Cloak is a Chrome extension for people who are not allowed to paste personal data into cloud AI:
 HR staff, lawyers, clinic admins, support agents, engineers with logs full of keys.
 
-You paste your text. **Gemini Nano, running inside Chrome on your own computer, finds the private parts**
+It works like any AI chat: one box, a list of your chats on the left. You write your message (your text and what to
+do with it). **Gemini Nano, running inside Chrome on your own computer, finds the private parts**
 (names, companies, addresses, sensitive topics) and fixed rules catch the rest (emails, phone numbers, amounts,
 card and account numbers, IDs, passwords, API keys, IBANs…). Everything private becomes a placeholder such as
 `[PERSON_1]`. **Only the placeholder text goes to cloud Gemini.** The answer comes back with placeholders and is
-**restored on your computer**, so you read it with the real names, and you can keep chatting the same way.
+**restored on your computer**, so you read it with the real names, and you can keep chatting the same way. Under the
+box, **What the cloud will see** shows exactly what will be sent, and **Hidden items** on the right lists everything
+hidden.
 
 Hiding names is where Cloak starts. Masking and restoring alone is a known idea (Umbra, LLM Guard); what Cloak adds:
 **it checks on your computer what could still identify someone once the names are gone** ("the only pediatric
@@ -18,7 +21,7 @@ the employer, client, court or journal that asks how AI was used.
 **Demo video (2 min):** https://youtu.be/boBpP_FBZyE · **How to use it, step by step:** [docs/GUIDE.md](docs/GUIDE.md)
 (also inside Cloak: **How to use Cloak**, top right)
 
-![Your text on the left, exactly what the cloud receives on the right, and the Hidden items panel](docs/compare.png)
+![One box like any AI chat: your message, exactly what the cloud will see under it, your chats on the left and the Hidden items panel on the right](docs/chat.png)
 
 | The answer, restored on your computer | A scanned PDF read by Gemini Nano, then hidden |
 |---|---|
@@ -73,11 +76,17 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
   Gemini Nano reads the hidden version and lists such details under To check, marked in the preview; you decide what
   to hide. This runs on the device on purpose: asking the cloud would send the very clues it looks for.
 - **Right-click in any page**: select text in your webmail or any page, right-click, **Hide private data with Cloak**:
-  Cloak opens with that text in step 1 (line breaks kept). If Cloak already has text, it asks first: replace, add
+  Cloak opens with that text in the box (line breaks kept). If Cloak already has text, it asks first: replace, add
   below, or ignore. The text is handed over in Chrome's memory only (`chrome.storage.session`) and deleted once taken.
-- **Side-by-side check, sentence by sentence**: your text on the left, exactly what the cloud will receive on the
-  right. Click any sentence on the left to edit it in place.
-- **Hidden items panel**: everything hidden, grouped by kind, with search and sort; a "To check" list of possible
+- **What the cloud will see**, under the box, for your first message and every reply, with a status line: still
+  checking (faded, not final yet), checked on this computer (what was hidden, what is still visible), or could not
+  be checked (with what Gemini Nano answered). **Compare sentence by sentence** shows your text and the cloud's
+  version side by side in the same box; click a sentence to edit it in place.
+- **Chats**, on the left: every chat is saved after each answer, only in Chrome on this computer (the extension's
+  own IndexedDB, never sent), so you can open it again with the answers restored, the same placeholders and its AI
+  use record. One press on × asks, the second deletes; saving can be turned off.
+- **Hidden items panel**, always on the right: Your rules and Lists at the top; everything hidden, grouped by kind,
+  with search and sort; a "To check" list of possible
   names, sensitive topics and non-English parts with Hide / Keep / Undo; click an item to jump to it. The panel can
   be moved anywhere with its Move button.
 - **Select any text to hide it**: as a new placeholder, as the same thing as an already hidden value, or as your own
@@ -105,7 +114,8 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
 - **Permissions**: `activeTab` + `scripting` only to read the text you right-clicked, `contextMenus` for that menu
   item, `storage` for your rules and lists, `clipboardWrite` for Copy. No host permissions: Cloak cannot read any page
   on its own.
-- Your text is never stored. Only your rules, lists and saved instructions are kept, in `chrome.storage.local`.
+- Your text never leaves this computer. Chats (with your text and the real values, so answers can be shown again)
+  are kept only in this extension's IndexedDB; rules and lists in `chrome.storage.local`. Both stay on this computer.
 
 ## Try it (judges)
 
@@ -121,8 +131,9 @@ a GPU with more than 4 GB of memory or 16 GB of RAM (Chrome's requirements for G
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, choose the unzipped `cloak` folder.
 3. Cloak opens in a tab. If Gemini Nano is not on this computer yet, press **Download Gemini Nano** (one time,
    about 10 minutes).
-4. Paste a text with personal data (or use the sample below), write an instruction such as
-   "Rewrite this politely and keep every detail", press **Ask cloud Gemini**.
+4. In the box, write what to do and paste a text with personal data, for example "Rewrite this politely and keep
+   every detail:" and the sample below. Look at **What the cloud will see** under it, then press **Send**. Reply in
+   the same box.
 5. Optional: drop a PDF or a screenshot onto the page instead. Fictional test files are in
    [`test/fixtures`](test/fixtures): a letter PDF, an email screenshot and a scanned notice.
 

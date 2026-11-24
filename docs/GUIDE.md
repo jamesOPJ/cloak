@@ -12,7 +12,8 @@ It works like any AI chat, with one difference: before anything is sent, you see
 2. **Look at “What the cloud will see”** under the box: your message with names and numbers replaced by labels.
    **Hidden items** on the right lists everything that was hidden.
 3. **Send.** The answer comes back with the real values put back on your computer.
-4. **Keep chatting** in the same box. **New chat** starts over.
+4. **Keep chatting** in the same box. **New chat** starts over, and **Chats** (☰, top left) keeps your chats on this
+   computer so you can open one again.
 
 ---
 
@@ -72,8 +73,9 @@ Under the preview:
 - **Check for indirect clues**: names are gone, but "the only pediatric cardiologist at [ORG_1]" can still tell a
   reader who it is. Gemini Nano reads the hidden version and lists such details under To check. It runs on your
   computer on purpose: asking the cloud would send the very clues it looks for.
-- **Compare sentence by sentence**: your text on the left, what the cloud will see on the right, one sentence per
-  row. Click a sentence on the left to edit it in place (Enter saves, Esc cancels, Shift+Enter adds a line).
+- **Compare sentence by sentence**: inside the same box, in place of the preview: your text on the left, what the
+  cloud will see on the right, one sentence per row. Click a sentence on the left to edit it in place (Enter saves,
+  Esc cancels, Shift+Enter adds a line). **Back to the preview** returns.
 
   ![Your text on the left, what the cloud will see on the right](guide/compare.jpg)
 
@@ -102,7 +104,7 @@ menu. Click an item to jump to it.
   parts. Press **Hide** or **Keep** on each, or **Hide all** / **Keep all**. Decided items stay in the list with
   **Undo**.
 - **Move** lets you drag the panel anywhere; **–** folds it.
-- At the bottom, **Hide more yourself**:
+- At the top, **Hide more yourself** (there even before you type, so you can set them up first):
   - **Your rules**: always replace a word with your own, for example *Acme Corp, Acme* → *Client A*. One rule is
     for one thing written in different ways: every word in it comes back as the same word. Pick a replacement the
     AI would not write by itself (*Client A*, not *test*), because the answer is restored by finding that word.
@@ -163,6 +165,20 @@ name shows up in Hidden items while you write, and the **Send** button says when
 
 ---
 
+## Your chats
+
+**☰** (top left) shows or hides **Chats**, like in any AI chat.
+
+- A chat is saved after its first answer, and again after every answer, **only in Chrome on this computer**. It is
+  never sent anywhere. Its title is the first line of what was sent, so it shows placeholders, not names.
+- **Click a chat** to open it again: the answers with the real values, the same labels for the same people (a reply
+  that names Sarah Lin again still sends `[PERSON_2]`), the reply box, and **Show how you used AI**.
+- **×** asks first (*Delete?*); a second press deletes the chat from this computer. **Delete all chats** works the
+  same way.
+- Untick **Save chats on this computer** to stop saving new answers (chats already saved stay until you delete them).
+
+---
+
 ## Show how you used AI
 
 Employers, clients, courts and journals increasingly ask how AI was used.
@@ -182,10 +198,11 @@ how you worked; it is not a cryptographic proof.
 
 ## What Cloak keeps, and what it never keeps
 
-- **Never stored**: your text, the conversation and the answers. Closing or reloading the tab clears them. Copy
-  what you need, or download the record.
-- **Kept in Chrome on your computer**: your rules, your lists, and where you put the panel.
 - **Sent to the cloud**: only what “What the cloud will see” shows, for your first message and for every reply.
+  Never your text as written, and never the real values behind the labels.
+- **Kept only in Chrome on this computer**: your chats (your text, the conversation and the real values, so an
+  answer can be shown again), your rules, your lists, and where you put the panels. Delete chats in **Chats**, or
+  untick **Save chats on this computer** there.
 
 ---
 

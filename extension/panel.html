@@ -8,7 +8,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icons/icon32.png" alt="" width="22" height="22"><span>Cloak</span></div>
+  <div class="brand"><button id="chatsbtn" class="iconbtn chatsbtn" aria-controls="chats" aria-expanded="false" title="Your chats (saved only on this computer)" aria-label="Show or hide your chats">☰</button><img src="icons/icon32.png" alt="" width="22" height="22"><span>Cloak</span></div>
   <div class="topright">
     <a id="helplink" class="helplink" href="guide.html" target="_blank" rel="noopener">How to use Cloak</a>
     <div id="device" class="pill" role="status" aria-live="polite"><i class="dot"></i><span>Checking on-device AI…</span></div>
@@ -30,6 +30,18 @@
   <b>Drop it to read it on this computer</b><span>PDF, PNG, JPEG or WebP. The file is never sent.</span></div></div>
 
 <div id="app" hidden inert>
+
+<!-- your chats, saved only on this computer: open one again, with its answers and its AI use record -->
+<aside id="chats" class="chats" aria-label="Your chats">
+  <div class="chatshead"><b>Chats</b><button id="chatsnew" class="ghost small">+ New chat</button></div>
+  <div id="chatlist" class="chatlist"></div>
+  <p id="chatsnote" class="fine warn" role="status"></p>
+  <div class="chatsfoot">
+    <label class="chatsavelbl"><input type="checkbox" id="chatsave" checked> Save chats on this computer</label>
+    <p class="fine">Kept only in Chrome on this computer, never sent: your text and the real values, so an answer can be shown again.</p>
+    <button id="chatsclear" class="ghost small" disabled>Delete all chats</button>
+  </div>
+</aside>
 
 <main class="chat">
   <!-- before the first message: what Cloak does, in two lines -->
@@ -54,17 +66,6 @@
     </div>
   </section>
 
-  <!-- the sentence-by-sentence table, opened from "Compare sentence by sentence" under the message -->
-  <section id="cmpwrap" class="cmpwrap" hidden>
-    <div class="label spread"><span>Compare, sentence by sentence <span class="fine">your text on the left (click a sentence to edit it), what the cloud will see on the right</span></span>
-      <button id="cmpclose" class="ghost small">Close</button></div>
-    <div class="cmpgrid">
-      <div id="compare" class="compare" aria-live="polite">
-        <div class="crow chead"><span class="ln"></span><span>Your text <span class="fine">· click to edit</span></span><span>What the cloud will see</span></div>
-        <div id="rows"><p class="fine empty">Paste your text to see the private version.</p></div>
-      </div>
-    </div>
-  </section>
 
   <!-- Your rules and Lists, opened from the Hidden items panel -->
   <div id="toolsarea" class="toolsarea">
@@ -149,6 +150,17 @@
     <div class="outbox" id="firstbox" hidden>
       <div class="outhead"><span class="outtitle">What the cloud will see</span> <span id="textstatus" class="outstatus" role="status"></span></div>
       <div id="textpreview" class="outtext"></div>
+      <!-- the sentence-by-sentence table, shown here in place of the preview -->
+  <div id="cmpwrap" class="cmpwrap" hidden>
+    <div class="label spread"><span>Compare, sentence by sentence <span class="fine">your text on the left (click a sentence to edit it), what the cloud will see on the right</span></span>
+      <button id="cmpclose" class="ghost small">Close</button></div>
+    <div class="cmpgrid">
+      <div id="compare" class="compare" aria-live="polite">
+        <div class="crow chead"><span class="ln"></span><span>Your text <span class="fine">· click to edit</span></span><span>What the cloud will see</span></div>
+        <div id="rows"><p class="fine empty">Paste your text to see the private version.</p></div>
+      </div>
+    </div>
+  </div>
       <div class="outtools">
         <button id="cluebtn" class="ghost small" title="Gemini Nano reads the hidden version on this computer and points out details that could still identify someone">Check for indirect clues</button>
         <button id="cmptoggle" class="ghost small" aria-controls="cmpwrap" aria-expanded="false">Compare sentence by sentence</button>
@@ -182,25 +194,25 @@
             <button id="sidemin" class="iconbtn" title="Fold the panel" aria-label="Fold the panel">–</button></span>
         </div>
         <div id="sidebody">
-          <div class="sidetools">
+        <div class="sidetop">
+          <div class="sidetoptitle"><b>Hide more yourself</b> <span id="counts" class="fine"></span></div>
+          <p class="fine"><b>Select any text</b> in “What the cloud will see” and press <b>Hide</b>.</p>
+          <span class="toolbtns"><button id="rulesbtn" class="ghost small" aria-expanded="false" aria-controls="rules">Your rules</button><button id="listsbtn" class="ghost small" aria-expanded="false" aria-controls="lists">Lists</button></span>
+                  <div class="sidetools">
             <input id="sidefind" type="search" class="mini find" placeholder="Search…" autocomplete="off" aria-label="Search hidden items">
             <select id="sidesort" class="mini" aria-label="Sort">
               <option value="kind">By kind</option><option value="order">In text order</option><option value="count">Most used</option><option value="az">A–Z</option></select>
           </div>
           <div id="sidecheck"></div>
           <div id="sidegroups"></div>
-        <div class="sidefoot">
-          <div class="sidefoottitle"><b>Hide more yourself</b> <span id="counts" class="fine"></span></div>
-          <p class="fine"><b>Select any text</b> in “What the cloud will see” and press <b>Hide</b>.</p>
-          <span class="toolbtns"><button id="rulesbtn" class="ghost small" aria-expanded="false" aria-controls="rules">Your rules</button><button id="listsbtn" class="ghost small" aria-expanded="false" aria-controls="lists">Lists</button></span>
-        </div>
+</div>
       </div>
     </aside>
 </main>
 
 <footer>
   <span id="net" class="fine"></span>
-  <span class="fine">Your original text stays on this computer and is never saved. Only your rules are saved, in Chrome on this computer.</span>
+  <span class="fine">Your text never leaves this computer. Chats, rules and lists are kept only in Chrome on this computer (Chats ☰ to delete them).</span>
 </footer>
 <div id="revealmenu" class="menu" hidden role="dialog" aria-label="Hidden value">
   <div class="menuhead"><div class="menutitle" id="revealtitle"></div>
