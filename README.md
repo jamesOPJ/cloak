@@ -9,6 +9,12 @@ card and account numbers, IDs, passwords, API keys, IBANs…). Everything privat
 `[PERSON_1]`. **Only the placeholder text goes to cloud Gemini.** The answer comes back with placeholders and is
 **restored on your computer**, so you read it with the real names, and you can keep chatting the same way.
 
+Hiding names is where Cloak starts. Masking and restoring alone is a known idea (Umbra, LLM Guard); what Cloak adds:
+**it checks on your computer what could still identify someone once the names are gone** ("the only pediatric
+cardiologist at [ORG_1]"), **it checks every answer** (which of your details the cloud left out, a password or account
+number put back), and **it keeps an AI use record**, a disclosure to paste and the full exchange exactly as sent, for
+the employer, client, court or journal that asks how AI was used.
+
 **Demo video (2 min):** https://youtu.be/boBpP_FBZyE · **How to use it, step by step:** [docs/GUIDE.md](docs/GUIDE.md)
 (also inside Cloak: **How to use Cloak**, top right)
 
@@ -38,7 +44,8 @@ The split between on-device and cloud is the privacy boundary, not a fallback:
   (`cloud_system`) and the cloud model (`cloud_model`), so they can be tuned without shipping a new build. The published
   template is [`remoteconfig.template.json`](remoteconfig.template.json); a remote value that would switch a protection
   off (an on-device prompt without `{text}`) is ignored and the built-in value is used.
-- **App Check** protects the cloud calls (debug provider for this submission, as allowed by the rules).
+- **App Check** is wired in with the debug provider, as the rules allow; the debug token ships only in the judges'
+  build (the release zip) and will be revoked after judging.
 - If this computer cannot run Gemini Nano, Cloak stays locked and sends none of your text: there is no
   "half-protected" mode. Gemini Nano is only downloaded after the user agrees (size, time and disk space are shown first).
 - **Why not `PREFER_ON_DEVICE`:** its automatic cloud fallback would send the original text to cloud Gemini whenever
@@ -49,7 +56,8 @@ The split between on-device and cloud is the privacy boundary, not a fallback:
 27 of 27 private values in four sample texts, two runs each (people, companies and addresses found by Gemini Nano,
 the rest by fixed rules), with no invented names and about 2 seconds per text. It is a small test, not a benchmark,
 and Gemini Nano's answers can differ between runs, so Cloak adds safety nets: fixed-format rules, repair of near-miss
-names, and a "looks like a name" check that must be hidden or confirmed before anything is sent.
+names, and a "looks like a name" check that must be hidden or confirmed before anything is sent. The demo video was
+recorded on that MacBook with the real Gemini Nano.
 
 Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact.js) (rules, masking, restoring),
 [`src/fileread.js`](src/fileread.js) (PDFs and pictures), [`src/panel.js`](src/panel.js) (the app).
@@ -100,6 +108,11 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
 - Your text is never stored. Only your rules, lists and saved instructions are kept, in `chrome.storage.local`.
 
 ## Try it (judges)
+
+No computer that can run Gemini Nano? Cloak locks itself on purpose when the on-device model cannot run (it never
+falls back to the cloud), so the [demo video](https://youtu.be/boBpP_FBZyE) shows the whole flow, recorded on a
+MacBook with the real Gemini Nano. Tip: `chrome://on-device-internals` shows whether the Gemini Nano model is already
+on your computer; if it is, Cloak works at once.
 
 Requirements: desktop Chrome 139 or newer (Windows 10/11, macOS 13+, Linux), at least 22 GB free disk space, and
 a GPU with more than 4 GB of memory or 16 GB of RAM (Chrome's requirements for Gemini Nano).
@@ -152,7 +165,7 @@ node build.mjs --zip    # also cloak.zip
 ## Tests
 
 ```
-npm test                # 131 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
+npm test                # 146 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
 node e2e/privacy.e2e.mjs [--dark] [--narrow] [--download] [--no-fake]
 node e2e/files.e2e.mjs  # PDFs, screenshots, scanned pages (fictional files in test/fixtures)
 ```
