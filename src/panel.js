@@ -319,6 +319,12 @@ function placeSide() {
   $("sidemin").textContent = p.min ? "+" : "–";
   $("sidemin").title = p.min ? "Open the panel" : "Fold the panel";
   side.classList.remove("pinned", "away");
+  // Docked on a wide window: a column on the right of the whole page, steps 1 to 4, so a name hidden in a reply
+  // shows up in the panel while you write it (Mac test 11-24: it used to stay beside the step 2 table only).
+  const docked = !p.floating && !side.hidden && !matchMedia("(max-width: 900px)").matches;
+  const sw = Math.round(Math.min(320, Math.max(250, innerWidth * 0.24)));
+  document.body.style.setProperty("--sidew", `${sw}px`);
+  document.body.classList.toggle("sidedock", docked);
   if (p.floating) {
     const w = Math.min(p.w || 320, innerWidth - 16);
     const top = Math.max(0, Math.min(p.y ?? 70, innerHeight - 40));
@@ -332,14 +338,13 @@ function placeSide() {
   } else if (side.hidden || matchMedia("(max-width: 900px)").matches) {
     side.style.cssText = ""; // narrow window: the panel sits under the table
   } else {
-    const r = $("sideslot").getBoundingClientRect();
-    const top = Math.max(58, r.top), bottom = Math.min(innerHeight - 12, r.bottom);
+    const m = document.querySelector("main").getBoundingClientRect();
+    const top = Math.max(8, document.querySelector("header.top").getBoundingClientRect().bottom + 4);
     side.classList.add("pinned");
-    side.classList.toggle("away", bottom - top < 140); // the table is out of view
-    side.style.left = `${r.left}px`;
-    side.style.width = `${r.width}px`;
+    side.style.left = `${m.right + 16}px`;
+    side.style.width = `${sw}px`;
     side.style.top = `${top}px`;
-    side.style.height = p.min ? "" : `${Math.max(140, bottom - top)}px`;
+    side.style.height = p.min ? "" : `${Math.max(140, innerHeight - top - 12)}px`;
   }
 }
 let placing = false;

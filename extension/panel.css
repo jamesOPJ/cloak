@@ -259,6 +259,10 @@ body { max-width: 1640px; margin: 0 auto; padding: 0 28px 24px; font-size: 15px;
 @media (min-width: 901px) { #sideslot { min-height: 340px; } }
 .cmpgrid.free > #sideslot, .cmpgrid:has(> .side[hidden]) > #sideslot { display: none; }
 .side.pinned { position: fixed; z-index: 5; }
+/* docked: the panel is a column on the right of the whole page (steps 1-4); the page makes room for it */
+body.sidedock main { margin-right: calc(var(--sidew, 300px) + 16px); }
+body.sidedock .cmpgrid { grid-template-columns: minmax(0, 1fr); }
+body.sidedock #sideslot { display: none; }
 .side.away { visibility: hidden; }
 /* the title bar (drag handle) never scrolls away: only the body scrolls */
 .side { display: flex; flex-direction: column; overflow: hidden;
