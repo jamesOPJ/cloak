@@ -333,3 +333,13 @@ test("F049: a NONE line needs a word that says no", () => {
   for (const raw of ["NONE", "No names found.", "The text does not contain any names.", "Nothing to list.", "N/A"])
     assert.equal(R.unreadableNameAnswer(raw, "Ask An about it."), false, raw);
 });
+// Mac 11-24: a follow-up typed in lowercase ("copy tomasz wierzbicki") was found by Gemini Nano, then thrown away as a
+// generic phrase ("the company") because every word started lowercase. A person's name stays a name in lowercase.
+test("lowercase names found by Gemini Nano are kept; lowercase generic phrases are not", () => {
+  const keep = (t, raw) => R.groundSpans(t, R.parseNameList(raw)).ok.filter((x) => !R.isGeneric(x.text, x.type)).map((x) => x.text);
+  assert.deepEqual(keep("Make it shorter and copy tomasz wierzbicki.", "PERSON: tomasz wierzbicki"), ["tomasz wierzbicki"]);
+  assert.deepEqual(keep("also cc priya on this", "PERSON: priya"), ["priya"]);
+  assert.deepEqual(keep("ask the company and our team", "ORG: the company\nORG: our team"), []);
+  assert.deepEqual(keep("tell my manager and the client", "PERSON: my manager\nPERSON: the client"), []);
+  assert.deepEqual(keep("The Company will pay.", "ORG: The Company"), []);
+});

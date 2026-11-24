@@ -853,17 +853,21 @@ function namesDone() {
 
 // Check one part on-device (once; concurrent callers share the same promise) and cache the parsed result.
 const inflight = new Map();
-function checkPart(part, onProgress) {
+// kind "message": an instruction or a follow-up. It is asked about as a message first (asked as plain text, a request
+// such as "Make it shorter" made Gemini Nano answer "There is no text provided"), then once more the usual way.
+function checkPart(part, onProgress, kind = "text") {
   if (nameCache.has(part)) return Promise.resolve();
   if (inflight.has(part)) return inflight.get(part);
   const job = (async () => {
-    const r = await AI.findNames(part, (...a) => onProgress?.("names", ...a));
+    const unreadable = (x) => (x.answers || []).find((a) => unreadableNameAnswer(a.raw, a.text));
+    let r = await (kind === "message" ? AI.findNamesInMessage : AI.findNames)(part, (...a) => onProgress?.("names", ...a));
+    if (kind === "message" && unreadable(r)) { const r2 = await AI.findNames(part); if (!unreadable(r2)) r = r2; }
     // A refusal or an answer in another format is not "no names": fail the check so nothing is sent unconfirmed.
-    const bad = (r.answers || []).find((x) => unreadableNameAnswer(x.raw, x.text));
+    const bad = unreadable(r);
     if (bad) throw Object.assign(new Error("the on-device AI answered in a way Cloak could not read"),
       { code: "unreadable answer", said: String(bad.raw || "").replace(/\s+/g, " ").trim().slice(0, 120) });
     const g0 = groundSpans(part, parseNameList(r.raw));
-    const g = { ok: g0.ok.filter((x) => !isGeneric(x.text)), invented: g0.invented }; // "The Company" is not a company name
+    const g = { ok: g0.ok.filter((x) => !isGeneric(x.text, x.type)), invented: g0.invented }; // "The Company" is not a company name
     const repaired = [], fixes = [];
     for (const inv of g.invented) {
       for (const a of repairNearMisses(part, [inv]).filter((x) => !g.ok.some((o) => o.text === x.text))) {
@@ -889,7 +893,7 @@ function checkPart(part, onProgress) {
 }
 
 async function checkInstructions() {
-  for (const part of instrParts()) await checkPart(part);
+  for (const part of instrParts()) await checkPart(part, null, "message");
   applyCache();
   recompute();
 }
@@ -1029,8 +1033,11 @@ function checksForRecord() {
   const all = allTopics().length, vt = visibleTopics().length, vs = visibleSuggestions().length;
   const out = [
     ["Sensitive topics (health, legal, deals, beliefs)", S.topicError ? "check failed" : all ? `${all} found, ${all - vt} hidden, ${vt} left visible by the author` : "none found"],
-    ["Indirect clues (details that could identify someone)", S.clueFor !== S.masked ? "not checked" : S.clueState === "error" ? "check failed"
-      : S.clueState === "done" ? `checked on this computer: ${S.clues.length} found, ${visibleClues().length} left visible by the author` : "not checked"],
+    // hiding what the check found changes the hidden version; that is still "checked", not "not checked" (Mac test 11-24)
+    ["Indirect clues (details that could identify someone)", S.clueFor === S.masked && S.clueState === "error" ? "check failed"
+      : S.clueFor === S.masked && S.clueState === "done" ? `checked on this computer: ${S.clues.length} found, ${visibleClues().length} left visible by the author`
+      : S.clueState === "done" && S.clues.length ? `checked on this computer before the last change: ${S.clues.length} found, ${visibleClues().length} still visible in what was sent`
+      : "not checked"],
     ["Words that look like names", !vs ? "none left visible" : needsConfirm() ? `${vs} sent as they are (the author confirmed the preview)` : `${vs} sent as they are, after the author pressed Send anyway`],
   ];
   if (needsConfirm() === "error") out.push(["On-device check", "failed; the author checked the preview and confirmed before sending"]);

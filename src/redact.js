@@ -834,8 +834,19 @@ export function alignedRows(text, pieces = []) {
 }
 
 // A model span made only of common words ("Company", "HR Division") hides nothing private and reads badly.
-export function isGeneric(t) {
+// Everyday nouns a model lists as if they were names ("the client", "my manager").
+const GENERIC_NOUNS = new Set(("client clients customer customers company companies firm team teams group staff employee employees " +
+  "colleague colleagues partner partners vendor vendors supplier suppliers manager managers boss director doctor doctors nurse " +
+  "patient patients user users person people friend friends family husband wife son daughter mother father mom dad parent " +
+  "parents everyone someone anyone office department bank hospital clinic school university store shop agency board " +
+  "management sales support legal finance hr it marketing").split(" "));
+export function isGeneric(t, type = null) {
   const words = String(t).split(/[\s,]+/).filter(Boolean);
+  // a person's name typed in lowercase ("tomasz wierzbicki", "priya") is still a name (Mac test 11-24), unless one of
+  // its words is an everyday one ("my manager", "the client")
+  const cap = (w) => w[0].toUpperCase() + w.slice(1);
+  const everyday = (w) => STOP.has(w) || GENERIC_NOUNS.has(w) || NOT_NAME.has(cap(w)) || COMMON_WORDS.has(cap(w)) || COMMON_CAPS.has(cap(w));
+  if (type === "PERSON" && words.length && words.every((w) => /^[a-z]/.test(w)) && !words.some(everyday)) return false;
   return words.length > 0 && words.every((w) => NOT_NAME.has(w) || COMMON_WORDS.has(w) || COMMON_CAPS.has(w) || /^[a-z]/.test(w));
 }
 
