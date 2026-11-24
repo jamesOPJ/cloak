@@ -453,7 +453,8 @@ async function checkClues() {
     // every piece of a long text on its own: one refused piece must not hide behind a clue found in another
     // (round-4 audit F047: the merged answer showed "1 found" in green and the refused piece was never checked)
     const pieces = r.answers?.length ? r.answers : [{ raw: r.raw, text: masked }];
-    if (pieces.some((x) => unreadableClueAnswer(x.raw, x.text))) throw Object.assign(new Error("the on-device AI answered in a way Cloak could not read"), { code: "unreadable answer" });
+    const bad = pieces.find((x) => unreadableClueAnswer(x.raw, x.text));
+    if (bad) throw Object.assign(new Error("the on-device AI answered in a way Cloak could not read"), { code: "unreadable answer", said: saidOf(bad.raw) });
     S.clues = clueCandidates(masked, parseClueList(r.raw));
     S.clueMs = Math.round(performance.now() - t0);
     S.clueFor = masked;
@@ -461,6 +462,7 @@ async function checkClues() {
   } catch (e) {
     S.clueState = "error";
     S.clueError = e?.code || e?.message || "unknown error";
+    S.clueSaid = e?.said;
     S.clueFor = masked;
   }
   render();
@@ -546,6 +548,9 @@ function check(cls, ...kids) { return el("li", { class: cls }, el("span", {}, ..
 function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
 // One short line per check. Counts only; the hidden words themselves are never listed (hover for details).
+// The first words of an answer Cloak could not read, shown with "check failed": what Gemini Nano really said.
+const saidOf = (raw) => String(raw || "").replace(/\s+/g, " ").trim().slice(0, 120);
+const answered = (said) => (said ? ` — Gemini Nano answered: “${said}${said.length >= 120 ? "…" : ""}”` : said === "" ? " — Gemini Nano gave an empty answer" : "");
 function renderChecks() {
   const ul = $("checks");
   ul.replaceChildren();
@@ -575,9 +580,9 @@ function renderChecks() {
     if (n.fixes.length) add("warn", "Fixed:", plural(n.fixes.length, "misread name", "misread names"),
       n.fixes.map((f) => `"${f.from}" → hid "${f.to}"`).join("\n"));
   } else if (n.state === "error") {
-    add("bad", "On-device AI:", "check failed — confirm below before sending", String(n.error));
+    add("bad", "On-device AI:", `check failed${answered(n.said)} — confirm below before sending`, String(n.error));
   }
-  if (instrFailed()) add("bad", `Your ${instrWhat()}:`, "could not be checked for names — read it yourself before sending",
+  if (instrFailed()) add("bad", `Your ${instrWhat()}:`, `could not be checked for names${answered(S.instrErr?.said)} — read it yourself before sending`,
     String(S.instrErr?.code || S.instrErr?.message || ""));
 
   const ruleHits = S.custom.filter((c) => !S.revealed.has(c.text));
@@ -624,7 +629,7 @@ function renderChecks() {
       const btn = (label) => el("button", { class: "ghost accent", id: "checkclues", onclick: checkClues }, label);
       const vc = visibleClues(), stale = S.clueFor !== S.masked; // typing the instruction does not make it stale
       if (S.clueState === "running") add("busy", "Indirect clues:", "checking on this computer…", about);
-      else if (S.clueState === "error") add("warn", "Indirect clues:", "check failed", `${S.clueError}\n\n${about}`, btn("Try again"));
+      else if (S.clueState === "error") add("warn", "Indirect clues:", `check failed${answered(S.clueSaid)}`, `${S.clueError}\n\n${about}`, btn("Try again"));
       else if (S.clueState === "done" && !stale)
         add(vc.length ? "warn" : "ok", "Indirect clues:", vc.length ? `${plural(vc.length, "detail", "details")} could still identify someone (To check)` : `none found · ${(S.clueMs / 1000).toFixed(1)} s`, about);
       else add(vc.length ? "warn" : "idle", "Indirect clues:", S.clueState === "done" ? "checked before your last edit" : "not checked", about,
@@ -942,7 +947,7 @@ async function runNames() {
     });
   } catch (e) {
     if (seq !== S.seq) return;
-    S.names = { state: "error", ms: null, count: 0, fixes: [], error: e?.code || e?.message || "unknown error" };
+    S.names = { state: "error", ms: null, count: 0, fixes: [], error: e?.code || e?.message || "unknown error", said: e?.said };
     recompute();
     return;
   }
