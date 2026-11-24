@@ -110,12 +110,58 @@ function recompute() {
 }
 
 // ---------- step 1 folds away; the text is edited in place in the comparison ----------
+// Chat layout (Mac test 11-24: "everyday AI is one box"): the text box is the first message, with its instruction in
+// it; once the conversation starts, the same place holds the reply box. The old four steps' logic is unchanged.
+const chatting = () => !!S.conv && convFresh();
 function renderTextStep() {
-  const has = !!S.text.trim();
-  const open = !has || S.textOpen;
-  $("text").hidden = !open;
-  $("textbar").hidden = open;
-  if (has) $("textinfo").textContent = `${S.text.length.toLocaleString("en-US")} characters · click any sentence below to edit it`;
+  $("text").hidden = chatting();
+  $("textbar").hidden = true;
+}
+function renderChat() {
+  const chat = chatting(), has = !!S.text.trim();
+  document.body.classList.toggle("chatting", chat);
+  $("intro").hidden = chat;
+  $("result").hidden = !chat;
+  for (const id of ["revise", "revisebtn", "newchat", "revisenote"]) $(id).hidden = !chat;
+  for (const id of ["ask", "filepick", "filehint", "asknote"]) $(id).hidden = chat;
+  $("firstbox").hidden = chat || !has;
+  if (chat || !has) $("cmpwrap").hidden = true;
+  $("cmptoggle").textContent = $("cmpwrap").hidden ? "Compare sentence by sentence" : "Hide the comparison";
+  $("cmptoggle").setAttribute("aria-expanded", String(!$("cmpwrap").hidden));
+  const n = S.names.state, cb = $("cluebtn");
+  cb.hidden = !has || S.device !== "available";
+  cb.disabled = S.clueState === "running" || n === "running" || n === "waiting" || !S.masked.trim();
+  cb.textContent = S.clueState === "running" ? "Checking for indirect clues…"
+    : S.clueState === "done" && S.clueFor === S.masked ? "Check for indirect clues again" : "Check for indirect clues";
+}
+// The status line of "What the cloud will see" for the first message: still checking (the preview is not final),
+// could not be checked, or checked, with what was hidden and what is still visible.
+function textStatus() {
+  const line = $("textstatus"), box = $("firstbox"), n = S.names;
+  if (!S.text.trim()) { line.textContent = ""; return; }
+  const m = S.masked;
+  const hidden = [...new Set([...(m.match(PH) || []), ...[...S.map.keys()].filter((k) => !isTypePh(k) && occursIn(m, k))])];
+  const hid = hidden.length ? `${hidden.length} hidden (${describeDropped(hidden)})` : "nothing to hide";
+  const many = (k, one, more) => `${k} ${k === 1 ? one : more}`;
+  const names = suggestions(m).filter((t) => !S.revealed.has(t)).length, topics = visibleTopics().filter((t) => occursIn(m, t.text)).length;
+  const clues = S.clueFor === m ? visibleClues().length : 0, foreign = visibleForeign().length;
+  const visible = [names && `${many(names, "possible name", "possible names")} still visible (yellow)`,
+    topics && `${many(topics, "sensitive detail", "sensitive details")} still visible (purple, click to hide)`,
+    clues && `${many(clues, "indirect clue", "indirect clues")} still visible (dotted)`,
+    foreign && `${many(foreign, "part", "parts")} not in English (red): hide or confirm`].filter(Boolean);
+  const busy = n.state === "running" || n.state === "waiting";
+  const part = n.total > 1 ? ` part ${Math.min((n.done || 0) + 1, n.total)} of ${n.total} ·` : "";
+  let [cls, text] = busy ? ["busy", `Checking for names on this computer…${part} ${hid} so far, not final yet`]
+    : n.state === "error" ? ["bad", `⚠ Could not be checked for names. Read it yourself and tick the box below before sending${answered(n.said)}`]
+    : n.state !== "done" ? ["bad", "⚠ Not checked: Gemini Nano is not ready"]
+    : [visible.length ? "warn" : "ok", `✓ Checked on this computer · ${[hid, ...visible].join(" · ")}`];
+  if (S.clueState === "running") text += " · checking for indirect clues…";
+  else if (S.clueState === "error" && S.clueFor === m) text += ` · indirect clues: check failed${answered(S.clueSaid)}`;
+  else if (S.clueState === "done" && S.clueFor === m && !clues) text += " · no indirect clues left";
+  line.className = `outstatus ${cls}`;
+  line.textContent = text;
+  box.classList.toggle("pending", busy);
+  box.classList.toggle("bad", n.state === "error");
 }
 function setText(value) {
   $("text").value = value;
@@ -198,7 +244,8 @@ function goTo(key, isPh) {
   document.querySelectorAll(".hl").forEach((n) => n.classList.remove("hl"));
   document.querySelectorAll(".crow.flash").forEach((n) => n.classList.remove("flash")); // only the current jump is lit
   const hits = [];
-  for (const box of [$("rows"), $("taskpreview"), $("revisepreview")]) {
+  // chat layout: only places you can see (the table when it is open, the preview, the conversation, a reply)
+  for (const box of [$("rows"), $("textpreview"), $("thread"), $("taskpreview"), $("revisepreview")].filter((x) => x.checkVisibility())) {
     for (const n of box.querySelectorAll(isPh ? ".pv .ph, .ph" : ".sug, .topic, .foreign, .revealed")) {
       if (n.textContent !== key) continue;
       n.classList.add("hl");
@@ -314,7 +361,7 @@ function placeSide() {
   const side = $("side"), p = prefs.side || {};
   side.classList.toggle("floating", !!p.floating);
   side.classList.toggle("min", !!p.min);
-  side.closest(".cmpgrid").classList.toggle("free", !!p.floating);
+  side.closest(".cmpgrid")?.classList.toggle("free", !!p.floating);
   $("sidedock").hidden = !p.floating;
   $("sidemin").textContent = p.min ? "+" : "–";
   $("sidemin").title = p.min ? "Open the panel" : "Fold the panel";
@@ -427,6 +474,8 @@ function renderPreview() {
         el("span", { class: "ln" }, String(i + 1)), left, right));
     });
   }
+  renderMasked($("textpreview"), S.masked);
+  textStatus();
   renderMasked($("taskpreview"), S.taskMode === "custom" ? S.maskedTask : "");
   $("sentas").hidden = !S.task.trim();
   outStatus($("sentas"), $("taskstatus"), S.task, S.maskedTask, "instruction");
@@ -583,7 +632,7 @@ const answered = (said) => (said ? ` — Gemini Nano answered: “${said}${said.
 function renderChecks() {
   const ul = $("checks");
   ul.replaceChildren();
-  if (!S.text.trim()) { ul.append(check("idle", "Paste a text in step 1: Cloak lists here what it found and hid, before anything is sent.")); return; }
+  if (!S.text.trim()) { ul.append(check("idle", "Write or paste a message: Cloak lists here what it found and hid, before anything is sent.")); return; }
   const add = (cls, head, text, title, ...extra) => {
     const li = check(cls, el("b", {}, head + " "), text, ...extra);
     if (title) li.title = title;
@@ -769,25 +818,25 @@ function renderGate() {
 // file, a row edit), and then the new text has not been checked yet.
 function notReadyToSend() {
   const n = S.names.state;
-  return !S.text.trim() || !S.task.trim() || n === "running" || n === "waiting" || !navigator.onLine || S.splitError || (needsConfirm() && !S.confirmed);
+  return !S.text.trim() || n === "running" || n === "waiting" || !navigator.onLine || S.splitError || (needsConfirm() && !S.confirmed);
 }
-const CHANGED = "Your text changed while Cloak was checking it. Press Ask again when the check is done.";
+const CHANGED = "Your text changed while Cloak was checking it. Press Send again when the check is done.";
 
 function renderAsk() {
   const btn = $("ask"), note = $("asknote");
   const n = S.names.state;
-  const hasText = !!S.text.trim(), hasTask = !!S.task.trim();
+  const hasText = !!S.text.trim(), hasTask = true; // the first message carries its own instruction
   const waiting = n === "running" || n === "waiting";
   const confirm = hasText && !waiting ? needsConfirm() : null;
   $("confirmwrap").hidden = !confirm;
   $("confirm").checked = S.confirmed;
   $("confirmtext").textContent = confirm === "foreign"
     ? "Cloak could not check the non-English text. I have hidden every private word in it myself."
-    : "The on-device check failed. I have checked the preview myself and hidden every private word.";
+    : "The on-device check failed. I have read “What the cloud will see” myself and accept sending it.";
   btn.disabled = S.asking || S.instrBusy || notReadyToSend();
   const visible = visibleSuggestions().length;
   const unchecked = n === "skipped" || n === "error";
-  const action = "Ask cloud Gemini";
+  const action = "Send";
   const names = `${visible} possible name${visible === 1 ? "" : "s"} visible`;
   const gate = sugGate();
   const armed = !S.instrBusy && !S.asking && !waiting && hasTask && instrArmed();
@@ -802,7 +851,7 @@ function renderAsk() {
   if (!hasText) note.textContent = "";
   else if (!navigator.onLine) note.textContent = "You're offline. Connect to ask the cloud.";
   else if (n === "skipped" || n === "error" || confirm === "foreign") { note.textContent = "Cloak could not check everything. Review the preview before sending."; note.className = "fine center warn"; }
-  else note.textContent = `Only step 2 and the instruction are sent — ${S.map.size} value${S.map.size === 1 ? "" : "s"} replaced. The answer is restored here.`;
+  else note.textContent = ""; // the status line of "What the cloud will see" says it
   btn.classList.toggle("armed", armed || (!!gate && S.sugAck === gate && !S.instrBusy && !S.asking && !waiting && hasTask));
   if (gate && hasTask && !waiting && !S.instrBusy) {
     note.textContent = S.sugAck === gate
@@ -838,6 +887,7 @@ function render() {
   renderAsk();
   renderCopy();
   renderRevise();
+  renderChat();
   $("counts").textContent = S.text.trim() ? `${S.map.size} hidden so far` : "";
 }
 
@@ -977,7 +1027,8 @@ async function runNames() {
       if (seq !== S.seq) return;
       S.names = { ...S.names, state: "running", phase, done, total, all };
       renderChecks();
-    });
+      textStatus();
+    }, "message"); // the first message usually starts with what to do ("Rewrite this politely:"): never followed
   } catch (e) {
     if (seq !== S.seq) return;
     S.names = { state: "error", ms: null, count: 0, fixes: [], error: e?.code || e?.message || "unknown error", said: e?.said };
@@ -1118,8 +1169,9 @@ async function ask() {
   const masked = S.masked, task = S.maskedTask.trim();
   S.conv = { key: S.text + SEP + S.task, original: S.text, masked, assign: new Map(S.assign), allMap: new Map(S.map), checks: checksForRecord(),
     asIs: new Set(sentAsIs(`${task}\n${masked}`)), unchecked: S.instrOk.has(S.task) ? 1 : 0,
-    turns: [{ role: "user", kind: "first", at: Date.now(), task, text: masked, content: `${task}\n\n---\n${masked}` }] };
+    turns: [{ role: "user", kind: "first", at: Date.now(), task, text: masked, content: task ? `${task}\n\n---\n${masked}` : masked }] };
   $("result").hidden = false;
+  render(); // chat layout: the box below becomes the reply box
   try {
     addAnswer(await sendConversation());
     $("asknote").textContent = "";
@@ -1127,6 +1179,7 @@ async function ask() {
     S.conv.turns.pop();
     if (!S.conv.turns.length) { S.conv = null; $("result").hidden = true; }
     renderThread();
+    render(); // back to the first message, with what was written still there
     failNote($("asknote"), e);
   }
 }
@@ -1166,7 +1219,8 @@ function renderThread(waiting = false) {
         const task = el("span", { class: "task" }), body = el("span", { class: "sentbody" });
         renderMasked(task, t.task);
         renderMasked(body, t.text);
-        b.append(task, body);
+        if (t.task) b.append(task);
+        b.append(body);
         // a long text starts folded to its first lines
         if (t.text.length > 600 && !t.open) {
           body.classList.add("clip");
@@ -1258,7 +1312,7 @@ function renderRevise() {
   if (!S.asking && !S.instrBusy && S.revise.trim() && armed && instrUnchecked().includes(S.revise)) {
     $("revisenote").textContent = instrNote("message", armed);
     $("revisenote").className = "fine warn";
-  } else if (!S.asking && S.revise.trim() && confirm && !S.confirmed) $("revisenote").textContent = "Cloak could not check everything. Confirm in step 3 first.";
+  } else if (!S.asking && S.revise.trim() && confirm && !S.confirmed) $("revisenote").textContent = "Cloak could not check everything. Tick the box above first.";
   else if (!S.asking && /^(Cloak could not|Your message could not be checked)/.test($("revisenote").textContent)) $("revisenote").textContent = "";
 }
 
@@ -1502,6 +1556,16 @@ $("text").addEventListener("focus", () => { S.textOpen = true; });
 $("text").addEventListener("blur", () => { if (S.text.trim()) { S.textOpen = false; renderTextStep(); } });
 $("editall").addEventListener("click", () => { S.textOpen = true; renderTextStep(); autosize(); $("text").focus(); });
 $("cleartext").addEventListener("click", () => { S.textOpen = true; setText(""); $("text").focus(); });
+// chat layout: a new conversation, the indirect-clue check, the sentence-by-sentence table, Ctrl/Cmd+Enter sends
+$("newchat").addEventListener("click", () => { S.conv = null; S.textOpen = true; setText(""); $("text").focus(); });
+$("cluebtn").addEventListener("click", () => checkClues());
+$("cmptoggle").addEventListener("click", () => {
+  $("cmpwrap").hidden = !$("cmpwrap").hidden;
+  render();
+  if (!$("cmpwrap").hidden) $("cmpwrap").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+$("cmpclose").addEventListener("click", () => { $("cmpwrap").hidden = true; render(); });
+$("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("ask").click(); } });
 
 // ---------- step 1: PDFs and pictures become text on this computer ----------
 // Text is ADDED after what is already there (several screenshots, or a PDF plus a note), never replaced.
@@ -1609,6 +1673,7 @@ function fileSummary(file, r) {
 function showFresh() {
   if (F.freshFrom == null) return;
   S.fresh = { from: F.freshFrom, at: performance.now() };
+  if ($("cmpwrap").hidden) { $("cmpwrap").hidden = false; render(); } // chat layout: the new sentences light up in the table
   renderPreview();
   document.querySelector("#rows .crow.fresh")?.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
 }
@@ -1913,7 +1978,7 @@ document.addEventListener("mousedown", (e) => {
 function selectionInPreview() {
   const sel = document.getSelection();
   if (!sel || sel.isCollapsed) return null;
-  if (!$("rows").contains(sel.anchorNode) && !$("taskpreview").contains(sel.anchorNode) && !$("revisepreview").contains(sel.anchorNode)) return null;
+  if (!["rows", "textpreview", "taskpreview", "revisepreview"].some((id) => $(id).contains(sel.anchorNode))) return null;
   const t = sel.toString().trim();
   if (t.length < 2 || /\[[A-Z]+_\d+\]/.test(t) || !occursIn(S.doc, t)) return null;
   const range = sel.getRangeAt(0);
@@ -1936,7 +2001,7 @@ function showChip() {
   quick.style.left = `${left - qw - 4}px`;
   quick.style.top = chip.style.top;
 }
-for (const id of ["rows", "taskpreview", "revisepreview"]) {
+for (const id of ["rows", "textpreview", "taskpreview", "revisepreview"]) {
   $(id).addEventListener("mouseup", () => setTimeout(showChip, 0));
   $(id).addEventListener("keyup", (e) => { if (e.shiftKey) showChip(); });
 }

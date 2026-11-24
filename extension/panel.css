@@ -592,3 +592,31 @@ select.mini, input.mini { font-size: 13.5px; min-height: 32px; }
 .rowhint { font-size: 12.5px; }
 .bubble .who, .bubble .diffnote { font-size: 12.5px; }
 .iconbtn { width: 30px; height: 30px; }
+
+/* ---------- chat layout: one box like any AI chat, "What the cloud will see" under it, Hidden items on the right ---------- */
+.intro { margin: 26px 0 16px; }
+.intro h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; }
+.intro p { margin: 0; max-width: 780px; color: var(--muted); font-size: 15.5px; line-height: 1.6; }
+.composer { position: static; border-top: 0; padding: 6px 0 8px; }
+body.chatting .composer { position: sticky; bottom: 0; border-top: 1px solid var(--line); padding-top: 10px; }
+.composer #text { display: block; width: 100%; min-height: 150px; max-height: 42vh; overflow: auto; resize: vertical; }
+.composer #revise { display: block; }
+.composer #text[hidden], .composer #revise[hidden] { display: none; }
+.composerbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; }
+.composerbar #ask, .composerbar #revisebtn { margin-left: auto; min-width: 140px; min-height: 40px; }
+.composerbar #newchat { order: -1; }
+#firstbox .outtext { max-height: 30vh; overflow: auto; }
+.outtools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.checksdetails { margin-top: 10px; }
+.checksdetails > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.checksdetails .checks { margin: 8px 0 0; }
+.composer .confirm { margin: 10px 0 0; }
+.composer #asknote, .composer #revisenote { margin: 6px 0 0; text-align: left; }
+.cmpwrap { margin: 6px 0 16px; }
+.toolsarea > .card { margin: 0 0 12px; }
+.sidefoot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.sidefoottitle { font-size: 13.5px; }
+.sidefoot p { margin: 4px 0 6px; }
+.sidefoot .toolbtns { display: flex; flex-wrap: wrap; gap: 6px; }
+#result .thread { margin-top: 12px; }
+.filebtn[hidden] { display: none !important; }

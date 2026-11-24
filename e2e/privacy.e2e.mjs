@@ -40,6 +40,9 @@ function fakeLanguageModel(answers, samples, startState) {
   const pick = (prompt) => {
     if (/single word OK/.test(prompt)) return "OK";
     if (/zz unchecked fern/.test(prompt) && !/private topics/.test(prompt)) return ""; // a failed check (blank answer)
+    // the chat-layout block: a first message with its own instruction, and a reply that names someone new
+    if (/Jonas Becker/.test(prompt) && !/private topics|could still work out who/.test(prompt)) return "PERSON: Marta\nPERSON: Jonas Becker\nPERSON: Leona Park";
+    if (/Ines Varga/.test(prompt) && !/private topics|could still work out who/.test(prompt)) return "PERSON: Ines Varga";
     if (/could still work out who/.test(prompt)) // indirect clues: runs on the HIDDEN version
       return answers.__clues.filter((c) => prompt.includes(c.replace(/^CLUE:\s*/, "").replace(/\s*\[[A-Z]+_\d+\]$/, "").replace(/ at$/, ""))).join("\n") || "NONE";
     if (prompt.includes("Selma Ortiz") && !/private topics/.test(prompt)) return "PERSON: Selma Ortiz\nORG: Bayview Children's Clinic";
@@ -179,15 +182,17 @@ try {
     (!g.appHidden && !g.inert && g.gateHidden) ? pass("model already on device: app open") : fail(`app locked although model is available: ${JSON.stringify(g)}`);
   }
 
-  // No built-in instructions: the box starts empty, there are no preset buttons, and asking needs the user's own words.
+  // Chat layout: the sentence-by-sentence table sits behind "Compare sentence by sentence"; open it where a test uses it.
+  const openCompare = () => page.evaluate(() => { if (document.getElementById("cmpwrap").hidden) document.getElementById("cmptoggle").click(); });
+  // No built-in instructions: the box starts empty, there are no preset buttons; the first message carries its own instruction.
   const setTask = (t) => page.evaluate((v) => { const i = document.getElementById("task"); i.value = v; i.dispatchEvent(new Event("input")); }, t);
   {
     await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, SAMPLES[0].text);
     await wait(() => !/Waiting|checking/.test(document.getElementById("ask").textContent + document.getElementById("checks").textContent), null, 30000);
     const st0 = await page.evaluate(() => ({ task: document.getElementById("task").value, presets: document.querySelectorAll("#presets, [data-task]").length,
       disabled: document.getElementById("ask").disabled, label: document.getElementById("ask").textContent }));
-    (st0.task === "" && st0.presets === 0 && st0.disabled && /instruction/i.test(st0.label))
-      ? pass(`no preset instructions; asking waits for the user's own ("${st0.label}")`) : fail(`presets/instruction: ${JSON.stringify(st0)}`);
+    (st0.task === "" && st0.presets === 0 && !st0.disabled && /^Send/.test(st0.label))
+      ? pass(`no preset instructions; the first message can be sent as written, with its own instruction ("${st0.label}")`) : fail(`presets/instruction: ${JSON.stringify(st0)}`);
     await setTask("Rewrite this to be more polite. Keep every detail.");
   }
 
@@ -266,6 +271,7 @@ try {
     const CLINIC = SAMPLES.find((x) => x.name === "Clinic admin");
     await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, CLINIC.text);
     await wait(() => !/checking|Waiting/.test(document.getElementById("checks").textContent + document.getElementById("ask").textContent));
+    await openCompare(); await new Promise((r) => setTimeout(r, 300));
     const rowOf = (needle) => page.evaluate((n) => [...document.querySelectorAll("#rows .crow .orig")].findIndex((c) => c.textContent.includes(n)), needle);
     const clickRow = (i) => page.evaluate((k) => document.querySelectorAll("#rows .crow .orig")[k].click(), i);
     let i = await rowOf("to confirm the time");
@@ -284,13 +290,14 @@ try {
     await page.keyboard.press("Escape");
     const esc = await page.evaluate(() => ({ editing: !!document.querySelector("#rows .rowedit"), text: document.getElementById("text").value }));
     !esc.editing && esc.text.endsWith("to confirm the appointment.") ? pass("Esc cancels an edit") : fail(`esc: ${JSON.stringify(esc)}`);
-    // step 1 folds into a bar once the text box loses focus, and opens again on request
+    // chat layout: the text box is the chat box and stays open (no fold bar), and the table closes on request
     await page.evaluate(() => { document.getElementById("text").focus(); document.getElementById("text").blur(); });
-    const fold = await page.evaluate(() => ({ box: document.getElementById("text").checkVisibility(), bar: document.getElementById("textbar").checkVisibility(), info: document.getElementById("textinfo").textContent }));
-    await page.evaluate(() => document.getElementById("editall").click());
-    const open = await page.evaluate(() => ({ box: document.getElementById("text").checkVisibility(), focused: document.activeElement === document.getElementById("text") }));
-    (!fold.box && fold.bar && /click any sentence below to edit it/.test(fold.info) && open.box && open.focused)
-      ? pass(`step 1 folds to a bar ("${fold.info}") and "Edit as one block" opens it again`) : fail(`fold: ${JSON.stringify({ fold, open })}`);
+    const fold = await page.evaluate(() => ({ box: document.getElementById("text").checkVisibility(), bar: document.getElementById("textbar").checkVisibility(),
+      preview: document.getElementById("firstbox").checkVisibility() }));
+    await page.evaluate(() => document.getElementById("cmpclose").click());
+    const closed = await page.evaluate(() => !document.getElementById("cmpwrap").checkVisibility());
+    (fold.box && !fold.bar && fold.preview && closed)
+      ? pass("the text box stays open with “What the cloud will see” under it; the comparison closes on request") : fail(`chat box: ${JSON.stringify({ fold, closed })}`);
     if (shot) await page.screenshot({ path: shot.replace(/\.png$/, "-edit.png"), clip: { x: 0, y: 0, width: narrow ? 420 : 1280, height: 900 } });
   }
 
@@ -299,6 +306,7 @@ try {
     const HR = SAMPLES.find((x) => x.name === "HR letter");
     await page.evaluate((t) => { const ta = document.getElementById("text"); ta.value = t; ta.dispatchEvent(new Event("input")); }, HR.text);
     await wait(() => !/checking|Waiting/.test(document.getElementById("checks").textContent + document.getElementById("ask").textContent));
+    await openCompare(); // the following blocks work in the sentence-by-sentence table (it stays open until a conversation starts)
     const side = () => page.evaluate(() => ({ shown: document.getElementById("side").checkVisibility(), sum: document.getElementById("sidesum").textContent,
       check: [...document.querySelectorAll("#sidecheck .ckrow .ckt")].map((e) => e.textContent),
       groups: [...document.querySelectorAll("#sidegroups details > summary")].map((e) => e.textContent),
@@ -318,6 +326,11 @@ try {
     await page.mouse.move(rowPt.x, rowPt.y); await page.mouse.down(); await page.mouse.move(rowPt.x - 200, rowPt.y + 40, { steps: 5 }); await page.mouse.up();
     const stayed = await page.evaluate(() => !document.getElementById("side").classList.contains("floating"));
     await page.evaluate(() => getSelection().removeAllRanges());
+    // that press on a row is a click: it jumps (smooth scroll). On a narrow window the panel is in the page flow and
+    // moves with it, so wait for the scroll to end and bring the Move button back before measuring it.
+    await new Promise((r) => setTimeout(r, 1200));
+    await page.evaluate(() => document.getElementById("sidegrip").scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const h = await page.evaluate(() => { const g = document.getElementById("sidegrip").getBoundingClientRect(), p = document.getElementById("side").getBoundingClientRect();
       return { x: g.left + g.width / 2, y: g.top + g.height / 2, offX: g.left + g.width / 2 - p.left, at: document.elementFromPoint(g.left + g.width / 2, g.top + g.height / 2)?.id }; });
     await page.mouse.move(h.x, h.y);
@@ -326,7 +339,7 @@ try {
     await page.mouse.move(h.x + dx, h.y + 60, { steps: 8 });
     await page.mouse.up();
     const fl = await page.evaluate(() => { const s = document.getElementById("side"), r = s.getBoundingClientRect();
-      return { floating: s.classList.contains("floating"), free: s.closest(".cmpgrid").classList.contains("free"), x: Math.round(r.left), y: Math.round(r.top),
+      return { floating: s.classList.contains("floating"), free: !document.body.classList.contains("sidedock"), x: Math.round(r.left), y: Math.round(r.top),
         pos: getComputedStyle(s).position, sel: getSelection().toString() }; });
     const wantX = Math.max(0, Math.min(h.x + dx - h.offX, (narrow ? 420 : 1280) - 80));
     (stayed && fl.floating && fl.free && fl.pos === "fixed" && Math.abs(fl.x - wantX) < 30 && !fl.sel)
@@ -683,7 +696,7 @@ try {
   // Ask the real cloud model with the last sample. Step 4 is a conversation of chat bubbles.
   const before = bodies.length;
   await page.evaluate(() => { scrollTo(0, 0); document.getElementById("ask").click(); }); // start at the top: the answer must come into view by itself
-  await wait(() => document.querySelector("#thread .bubble.ai:not(.typing)") || /failed/.test(document.getElementById("asknote").textContent), null, 90000);
+  await wait(() => document.querySelector("#thread .bubble.ai:not(.typing)") || /failed/.test(document.getElementById("asknote").textContent), null, 150000); // real Gemini can take over a minute
   const note = await page.$eval("#asknote", (e) => e.textContent);
   if (/failed/.test(note)) fail(`cloud: ${note}`);
   else {
@@ -729,7 +742,7 @@ try {
     await page.bringToFront(); // smooth scrolling only runs in the front tab
     await page.evaluate(() => document.getElementById("revise").scrollIntoView({ block: "center" }));
     await page.evaluate(() => document.getElementById("revisebtn").click());
-    await wait(() => document.querySelectorAll("#thread .bubble.ai:not(.typing)").length === 2, null, 90000).catch(() => {});
+    await wait(() => document.querySelectorAll("#thread .bubble.ai:not(.typing)").length === 2, null, 150000).catch(() => {}); // real Gemini can take over a minute
     await new Promise((r) => setTimeout(r, 1500)); // let the scroll finish
     const conv = await page.evaluate(() => {
       const bs = [...document.querySelectorAll("#thread .bubble:not(.typing)")];
@@ -840,9 +853,9 @@ try {
   const CLUES = ["the only pediatric cardiologist", "her car accident on Route 9 last Friday"];
   if (useFake) {
     await page.$eval("#text", (e, v) => { e.value = v; e.dispatchEvent(new Event("input")); }, CLUE_TEXT);
-    await wait(() => /Indirect clues:/.test(document.getElementById("checks").textContent) && document.getElementById("checkclues"), null, 60000);
+    await wait(() => /Indirect clues:/.test(document.getElementById("checks").textContent) && !document.getElementById("cluebtn").disabled, null, 60000);
     const net0 = bodies.length, prompts0 = await page.evaluate(() => self.__onDevicePrompts.length);
-    await page.click("#checkclues");
+    await page.click("#cluebtn"); // chat layout: the button under "What the cloud will see"
     await wait(() => /Indirect clues:.*could still identify/.test(document.getElementById("checks").textContent), null, 60000);
     const rows = await page.evaluate(() => [...document.querySelectorAll("#sidecheck .ckrow")].map((r) => r.textContent));
     const listed = CLUES.filter((c) => rows.some((r) => r.includes(c) && r.includes("could still identify someone")));
@@ -856,8 +869,48 @@ try {
     (!CLUES.some((c) => pvc.includes(c)) && /\[HIDDEN_2\]/.test(pvc)) ? pass(`Hide hides each clue: "${pvc.slice(0, 120)}"`) : fail(`clues still visible: ${pvc}`);
   }
 
+  // Chat layout (11-24): one box. The first message carries its own instruction; "What the cloud will see" under it
+  // says when the check is done; after the answer the same place holds the reply box; New chat starts over.
+  const CHAT_SECRETS = ["Jonas Becker", "Leona Park", "Ines Varga", "Marta"];
+  if (useFake) {
+    const CHAT = "Rewrite this politely and keep every detail:\n\nHi Marta,\n\nJonas Becker still owes us for the March invoice. Ask him to call me today.\n\nThanks,\nLeona Park";
+    await setTask("");
+    await page.$eval("#text", (e, v) => { e.value = v; e.dispatchEvent(new Event("input")); }, CHAT);
+    await wait(() => /Checked on this computer/.test(document.getElementById("textstatus").textContent), null, 60000);
+    const pre = await page.evaluate(() => ({ box: document.getElementById("firstbox").checkVisibility(), status: document.getElementById("textstatus").textContent,
+      pv: document.getElementById("textpreview").textContent, label: document.getElementById("ask").textContent }));
+    (pre.box && /^Send/.test(pre.label) && /\[PERSON_\d+\]/.test(pre.pv) && !CHAT_SECRETS.some((v) => pre.pv.includes(v)) && pre.pv.startsWith("Rewrite this politely"))
+      ? pass(`first message with its own instruction: “What the cloud will see” shows it hidden (“${pre.status.slice(0, 70)}…”)`) : fail(`chat first message: ${JSON.stringify(pre).slice(0, 400)}`);
+    const n0 = bodies.length;
+    await page.evaluate(() => document.getElementById("ask").click());
+    await new Promise((r) => setTimeout(r, 700));
+    if (/anyway/i.test(await page.evaluate(() => document.getElementById("ask").textContent))) await page.evaluate(() => document.getElementById("ask").click());
+    await wait(() => document.querySelectorAll("#thread .bubble.ai:not(.typing)").length >= 1 && !document.querySelector("#thread .bubble.typing"), null, 150000);
+    const chat = await page.evaluate(() => ({ chatting: document.body.classList.contains("chatting"), text: document.getElementById("text").checkVisibility(),
+      reply: document.getElementById("revise").checkVisibility(), first: document.querySelector("#thread .bubble.me")?.textContent || "",
+      task: document.querySelector("#thread .bubble.me .task")?.textContent ?? null }));
+    (chat.chatting && !chat.text && chat.reply && /Rewrite this politely/.test(chat.first) && chat.task === null)
+      ? pass("after the answer the box below is the reply box; the first bubble is the message as sent, its instruction included") : fail(`chat after answer: ${JSON.stringify(chat).slice(0, 300)}`);
+    await page.focus("#revise");
+    await page.keyboard.type("Also copy Ines Varga on it.", { delay: 2 });
+    await wait(() => /Checked on this computer/.test(document.getElementById("revstatus").textContent), null, 60000);
+    const rp = await page.evaluate(() => document.getElementById("revisepreview").textContent);
+    (/\[PERSON_\d+\]/.test(rp) && !rp.includes("Ines Varga")) ? pass(`a new name in a reply is hidden before sending: “${rp}”`) : fail(`reply preview: ${rp}`);
+    const side = await page.evaluate(() => [...document.querySelectorAll("#sidegroups .srow .sval")].map((e) => e.textContent));
+    side.includes("Ines Varga") ? pass("…and shows up in Hidden items on the right while you write") : fail(`Hidden items: ${JSON.stringify(side)}`);
+    await page.keyboard.press("Enter");
+    await wait(() => document.querySelectorAll("#thread .bubble.ai:not(.typing)").length >= 2 && !document.querySelector("#thread .bubble.typing"), null, 150000);
+    const sent = bodies.slice(n0).filter((b) => /generateContent/.test(b.url));
+    const inBodies = CHAT_SECRETS.filter((v) => sent.some((b) => b.body.includes(v)));
+    (sent.length >= 2 && !inBodies.length) ? pass(`${sent.length} cloud calls for the chat, none with ${CHAT_SECRETS.join(", ")}`) : fail(`chat cloud calls: ${sent.length}, leaked ${inBodies}`);
+    await page.evaluate(() => document.getElementById("newchat").click());
+    const fresh = await page.evaluate(() => ({ chatting: document.body.classList.contains("chatting"), text: document.getElementById("text").value,
+      intro: document.getElementById("intro").checkVisibility(), thread: document.getElementById("result").checkVisibility() }));
+    (!fresh.chatting && fresh.text === "" && fresh.intro && !fresh.thread) ? pass("New chat starts over with an empty box") : fail(`new chat: ${JSON.stringify(fresh)}`);
+  }
+
   // The privacy assertion: nothing sensitive in ANY request body the panel ever sent.
-  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...FOREIGN_SECRETS, ...INSTR_ONLY, "tom.reyes@clinic-mail.example", ...CLUES, "Selma Ortiz"];
+  const all = [...SAMPLES.flatMap((s) => s.expected), ...INSTRUCTION_SECRETS, ...RULE_SECRETS, ...FOREIGN_SECRETS, ...INSTR_ONLY, "tom.reyes@clinic-mail.example", ...CLUES, "Selma Ortiz", ...CHAT_SECRETS];
   const leaked = useFake ? all.filter((v) => bodies.some((b) => b.body.includes(v))) : [];
   if (useFake) (leaked.length ? fail(`LEAKED in network requests: ${leaked.join(" ; ")}`) : pass(`0 of ${all.length} sensitive values in ${bodies.length} network request bodies`));
   if (useFake) {

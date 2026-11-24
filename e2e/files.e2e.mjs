@@ -144,7 +144,9 @@ try {
   const st1 = await status();
   check(/^Added [\d,]+ characters from clinic-letter\.pdf \(2 pages\)\.$/.test(st1), `status: "${st1}"`, `status after PDF: "${st1}"`);
   check(await page.evaluate(() => !self.__onDevicePrompts.some((p) => p.image)), "a PDF with text never goes to the AI as a picture", "PDF with text was sent as a picture");
-  check(await page.$eval("#textbar", (e) => e.checkVisibility()), "step 1 folds into the bar and the comparison shows the text", "step 1 did not fold after reading");
+  // chat layout: the text box stays open and "What the cloud will see" shows the hidden version under it
+  check(await page.evaluate(() => document.getElementById("text").checkVisibility() && document.getElementById("firstbox").checkVisibility()),
+    "the read text is in the box, with “What the cloud will see” under it", "no preview under the box after reading");
   await wait(() => /\[PERSON_\d+\]/.test([...document.querySelectorAll("#rows .pv")].map((e) => e.textContent).join("")));
   const pv = await page.evaluate(() => [...document.querySelectorAll("#rows .pv")].map((e) => e.textContent).join("\n"));
   const shownLetter = LETTER.keys.filter((k) => pv.includes(k));
