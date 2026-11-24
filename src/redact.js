@@ -83,6 +83,9 @@ const RULES = [
   // credentials: the value right after the label, including `backticked` values
   ["SECRET", new RegExp(LABEL_SEP(SECRET_WORDS) + "(?:`[^`\\n]+`|[^\\s`]+)" + ")", "gi")],
   ["SECRET", new RegExp(LABEL(SECRET_WORDS) + "(?:`[^`\\n]+`|(?=[^\\s`]*\\d)[^\\s`]{3,})" + ")", "gi")], // "CVV 731", "PIN 4321"
+  // 密碼 / 密码 / 口令 / 驗證碼 / パスワード / 暗証番号 / 비밀번호, then a colon or equals sign (either width); the value
+  // ends at a space or at CJK punctuation ("驗證碼：482193，五分鐘內有效")
+  ["SECRET", /(?:密碼|密码|口令|驗證碼|验证码|PIN碼|PIN码|パスワード|暗証番号|비밀번호)\s{0,3}[:：=＝]\s{0,3}(?<v>[^\s`，。、；！？「」]+)/g],
   ["ID", /\b[A-Z]{1,4}-\d{3,}(?:-\d+)*\b|\b[A-Z]{2,4}-\d{3}-\d{3,}\b/g],
   ["ID", /\b(?:MRN|SSN|ID|No\.|number|#)(?![A-Za-z])\s{0,3}:?\s{0,3}(?<v>[A-Z0-9][A-Z0-9-]{3,})\b/g],
   ["ID", new RegExp(LABEL_SEP(ID_WORDS) + "[A-Za-z0-9][\\w.@-]*[A-Za-z0-9]" + ")", "gi")],
@@ -270,13 +273,20 @@ const TITLE_BEFORE = "(?<=(?<![A-Za-z])(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Professor|Si
 // inSentence: a list name that is also an everyday word ("Grace", "Will"): only after a word, a comma or a dash
 // ("Dear Grace,", "Thanks, Grace", "Mr. Brown"), or alone on its line (a signature); never where a sentence starts
 // ("Grace period ends…", "Will you reply?").
-const IN_SENTENCE_BEFORE = "(?<=[A-Za-z0-9\\u00C0-\\u024F,;:)\\]\\-\\u2013\\u2014][ \\t]{1,3})";
+// Where an everyday word ("Grace", "Will", "Brown") reads as a name: after a lowercase word other than the/a/an/of
+// ("ask Will", not "the Green Party", not the Title Case heading "How We Will Grow"), after a comma or semicolon
+// ("Thanks, Grace"), after a title or a greeting ("Mr. Brown", "Hi Grace"). Whitespace runs are bounded: an
+// unbounded look-back made 80,000 spaces take 4.5 s on every keystroke (round-4 audit F051).
+const IN_SENTENCE_BEFORE = "(?:(?<=(?<![A-Za-z])[a-z]+[ \\t]{1,3})(?<!(?<![A-Za-z])(?:the|a|an|of)[ \\t]{1,3})|(?<=[,;][ \\t]{1,3})|" +
+  "(?<=(?<![A-Za-z])(?:Hi|Hello|Hey|Thanks|Thank you|Cheers|Bye|Congrats|Congratulations|Welcome)[,!]?[ \\t]{1,3}))";
 function spanRegex(t, titled = false, inSentence = false) {
   const pre = titled ? TITLE_BEFORE : /^[A-Za-z0-9]/.test(t) ? "(?<![A-Za-z0-9])" : "";
   const post = /[A-Za-z0-9]$/.test(t) ? "(?![A-Za-z0-9])" : "";
   if (inSentence) {
     const e = escapeRe(t);
-    return new RegExp(`(?:(?:${IN_SENTENCE_BEFORE}|${TITLE_BEFORE})${e}${post}|(?<=(?:^|\\n)[ \\t]*)${e}(?=[ \\t]*[,.!]?[ \\t]*(?:\\n|$)))`, "g");
+    // ... or a line of its own (a signature: "Best,\nGrace") or a speaker label at a line start ("Grace: I'll send it")
+    return new RegExp(`(?:(?:${IN_SENTENCE_BEFORE}|${TITLE_BEFORE})${e}${post}|` +
+      `(?<=(?:^|\\n)[ \\t]{0,8})${e}(?:(?=[ \\t]{0,8}[,.!]?[ \\t]{0,8}(?:\\n|$))|(?=:[ \\t])))`, "g");
   }
   return new RegExp(pre + escapeRe(t) + post, "g");
 }
@@ -461,16 +471,18 @@ export function unreadableNameAnswer(raw, text) {
 // Every word of the line must come from this short list. Matching only the first word let a refusal ("No, I can't
 // help with that.") or an answer that goes on ("No company names, but there is grace liu") count as "no names".
 const NONE_WORDS = new Set((
-  "none n/a na nothing no not nor there are is were was the this a an any of in to here or and other text " +
+  "none n/a nothing no not nor there are is were was the this a any of in to here or and other text " + // not "an", "na": names
   "name names person persons people personal company companies organization organizations organisation organisations " +
   "address addresses street item items entity entities match matches result results private sensitive topic topics " +
   "clue clues detail details phrase phrases identifying identifiable specific relevant such that could still identify " +
   "someone anyone found detected present mentioned identified listed list given provided contains contain does has have applicable"
 ).split(" "));
-const NONE_START = new Set(["none", "n/a", "na", "nothing", "no", "there", "the", "this"]);
+const NONE_START = new Set(["none", "n/a", "nothing", "no", "there", "the", "this"]);
+const NONE_SAYS_NO = new Set(["none", "n/a", "nothing", "no", "not", "nor"]);
 function noneLine(l) {
   const w = l.toLowerCase().replace(/[.,;:!?()"“”]/g, " ").split(/\s+/).filter(Boolean);
-  return w.length > 0 && w.length <= 16 && NONE_START.has(w[0]) && w.every((x) => NONE_WORDS.has(x));
+  // ... and must say no: "The name is An" is made of list words too, but names someone (round-4 audit F049)
+  return w.length > 0 && w.length <= 16 && NONE_START.has(w[0]) && w.every((x) => NONE_WORDS.has(x)) && w.some((x) => NONE_SAYS_NO.has(x));
 }
 const answerLines = (raw) => String(raw || "").split("\n")
   .map((l) => l.replace(/\*\*|__|`/g, "").replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean);
@@ -485,7 +497,10 @@ export function cleanInput(s) {
     .replace(/[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A\uFF20\uFF0B\uFF03\uFF3F]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     // \uFF0E \uFF0D and the full-width space are also CJK punctuation and indents: only between plain letters/digits
     // (grace\uFF20example\uFF0Ecom, 0912\uFF0D345\uFF0D678, 4111\u30001111), where they are part of an email, a number or an ID
-    .replace(/(?<=[0-9A-Za-z])[\uFF0E\uFF0D\u3000](?=[0-9A-Za-z+])/g, (c) => (c === "\u3000" ? " " : String.fromCharCode(c.charCodeAt(0) - 0xFEE0)));
+    .replace(/(?<=[0-9A-Za-z])[\uFF0E\uFF0D\u3000](?=[0-9A-Za-z+])/g, (c) => (c === "\u3000" ? " " : String.fromCharCode(c.charCodeAt(0) - 0xFEE0)))
+    // "password：hunter2", "PIN：4821" (a Chinese input method types the full-width colon), "（02）2345-6789"
+    .replace(/(?<=[0-9A-Za-z])\uFF1A(?=[ \t]*[0-9A-Za-z])/g, ":")
+    .replace(/\uFF08([0-9A-Za-z+ -]{1,12})\uFF09/g, "($1)");
 }
 
 // The on-device model sometimes returns a near-miss of a name that IS in the text
@@ -607,6 +622,18 @@ export function customSpans(text, groups) {
 // `prior`: the `assign` of an earlier mask() in the same conversation. Values keep the placeholder they had, and new
 // values get the next free number, so "[PERSON_2]" means the same person in every message (it once moved to another).
 export function mask(text, spans, prior = null) {
+  // One name part, two people ("Grace" when the text names Grace Liu and Grace Chen, from two lists, or a list and
+  // Gemini Nano): putting back either full name could name the wrong person, so the part gets its own placeholder
+  // and comes back as itself (round-4 audit F046).
+  const ownerOf = (s) => (s?.sameAs || (s?.restoreTo && s.restoreTo !== s.text ? s.restoreTo : "")).toLowerCase();
+  const owners = new Map();
+  for (const s of spans) if (s?.text && ownerOf(s)) owners.set(s.text, new Set([...(owners.get(s.text) || []), ownerOf(s)]));
+  // every full name in the text counts, also one whose own "Grace" was not hidden (Gemini Nano's Grace Kim)
+  const wholeNames = [...new Set(spans.filter((s) => s?.text && !ownerOf(s) && /\s/.test(s.text.trim())).map((s) => (s.restoreTo || s.text).toLowerCase()))];
+  for (const [part, set] of owners) for (const n of wholeNames) if (n.split(/[\s,]+/).includes(part.toLowerCase())) set.add(n);
+  spans = spans.map((s) => (s?.text && ownerOf(s) && owners.get(s.text).size > 1
+    ? { text: s.text, type: s.kind || (s.type === "CUSTOM" ? "PERSON" : s.type), by: s.by, ...(s.titled ? { titled: true } : {}), ...(s.inSentence ? { inSentence: true } : {}) }
+    : s));
   const uniq = [];
   for (const s of spans) if (s?.text && !uniq.some((u) => u.text === s.text && u.label === s.label && !u.titled === !s.titled && !u.inSentence === !s.inSentence)) uniq.push(s);
   const order = [...uniq].sort((a, b) => (b.label ? 1 : 0) - (a.label ? 1 : 0) || b.text.length - a.text.length);
@@ -1115,7 +1142,7 @@ function wordParts(entry) {
   const ws = entry.split(/[\s,]+/).map((w) => w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ""));
   if (ws.filter(Boolean).length < 2) return [];
   return [...new Set(ws.filter((t) => t.length >= 3 && /^\p{Lu}/u.test(t) && NAME_WORDS.has(t.toLowerCase()) &&
-    !NOT_NAME.has(t) && !COMMON_WORDS.has(t) && !COMMON_CAPS.has(t) && !STOP.has(t.toLowerCase())))];
+    !NOT_NAME.has(t) && !COMMON_WORDS.has(t) && !COMMON_CAPS.has(t)))]; // "Will" is a stop word too: the context decides
 }
 // All casings of a value as it appears in the text. Several words: any case ("ACME CORP"); one word or a
 // name part: as written or ALL CAPS only, so a list entry "Apple" never hides "apple pie".
@@ -1141,7 +1168,7 @@ export function listSpans(text, lists) {
     const present = new Set(); // entries whose full name is in the text
     const add = (t, i, isPart, inSentence = false) => {
       const ctx = inSentence ? { inSentence } : {};
-      if (L.stable && i >= 0) return out.push({ text: t, type: "CUSTOM", label: codeName(L, i), restore: true, restoreTo: L.entries[i], by: "list", ...ctx });
+      if (L.stable && i >= 0) return out.push({ text: t, type: "CUSTOM", kind: type, label: codeName(L, i), restore: true, restoreTo: L.entries[i], by: "list", ...ctx });
       if (i < 0) return out.push({ text: t, type, by: "list", ...ctx });
       if (!firstCasing.has(i) && !isPart) { firstCasing.set(i, t); return out.push({ text: t, type, by: "list" }); }
       out.push({ text: t, type, by: "list", sameAs: firstCasing.get(i) || L.entries[i], ...ctx });
@@ -1154,7 +1181,7 @@ export function listSpans(text, lists) {
         if (!present.has(i)) return; // the full name is not in this text
         for (const p of wordParts(e)) if (!owner.has(p)) weak.set(p, weak.has(p) && weak.get(p) !== i ? -1 : i);
       });
-      for (const [p, i] of weak) findCasings(text, lower, p, true).filter((t) => t !== t.toLowerCase()).forEach((t) => add(t, i, true, true));
+      for (const [p, i] of weak) findCasings(text, lower, p, true).filter((t) => t === p).forEach((t) => add(t, i, true, true)); // not "THE BILL"
     }
   }
   return out;

@@ -111,8 +111,10 @@ Click an item to jump to it in the text.
 - **Lists**: for many different people or companies, such as a client list. Paste a column of names from Excel or
   Google Sheets, or open a CSV file. Every entry gets its own label (or a stable code name such as
   *Employee-017*), so the answer puts back exactly the right one. Parts of a name ("Yi-Wen") are hidden too; a
-  part that is also an everyday word ("Grace" in *Grace Liu*) is hidden after *Dear*, *Hi* or a comma and on a
-  signature line, but not at the start of a sentence ("Grace period ends Friday" stays).
+  part that is also an everyday word ("Grace" in *Grace Liu*) is hidden when the full name is in the text and the
+  word reads as a name: after *Dear*, *Hi*, *Mr.* or a comma, after a lowercase word ("ask Grace"), as a speaker
+  ("Grace: …") and on a signature line. It stays at the start of a sentence ("Grace period ends Friday") and in
+  headings or capitals. If two people share it (Grace Liu and Grace Chen), it comes back as just "Grace".
   If a rule holds several different names or words, Cloak offers **Make it a list**.
 
 Rules and lists are saved in Chrome on your computer, never sent anywhere.

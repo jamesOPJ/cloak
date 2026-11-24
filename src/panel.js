@@ -450,7 +450,10 @@ async function checkClues() {
   try {
     const r = await AI.findClues(masked);
     if (S.masked !== masked) { S.clueState = "idle"; render(); return; } // what the cloud would get changed meanwhile: check again
-    if (unreadableClueAnswer(r.raw, masked)) throw Object.assign(new Error("the on-device AI answered in a way Cloak could not read"), { code: "unreadable answer" });
+    // every piece of a long text on its own: one refused piece must not hide behind a clue found in another
+    // (round-4 audit F047: the merged answer showed "1 found" in green and the refused piece was never checked)
+    const pieces = r.answers?.length ? r.answers : [{ raw: r.raw, text: masked }];
+    if (pieces.some((x) => unreadableClueAnswer(x.raw, x.text))) throw Object.assign(new Error("the on-device AI answered in a way Cloak could not read"), { code: "unreadable answer" });
     S.clues = clueCandidates(masked, parseClueList(r.raw));
     S.clueMs = Math.round(performance.now() - t0);
     S.clueFor = masked;
@@ -753,7 +756,7 @@ function renderAsk() {
   const action = "Ask cloud Gemini";
   const names = `${visible} possible name${visible === 1 ? "" : "s"} visible`;
   const gate = sugGate();
-  const armed = !S.instrBusy && !S.asking && hasTask && instrArmed();
+  const armed = !S.instrBusy && !S.asking && !waiting && hasTask && instrArmed();
   btn.textContent = S.instrBusy ? "Checking your instruction…" : S.asking ? "Asking cloud Gemini…" : waiting ? "Waiting for the name check…"
     : !hasTask ? "Write an instruction first"
     : armed ? `Send as written (${instrWhat()} not checked)`
@@ -920,8 +923,8 @@ function onInputChange(src) {
   else if (S.device !== "available") S.names = { state: "skipped", ms: null, count: 0, fixes: [], error: null };
   else if (textPending) { S.names = { ...S.names, state: "waiting", done: 0, total: 0, all: 0 }; debounce = setTimeout(runNames, 600); }
   else S.names = namesDone();
-  S.instrErr = null;
-  if (instrPending && S.device === "available") instrDebounce = setTimeout(() => checkInstructions().catch((e) => { S.instrErr = e; render(); }), 1200);
+  if (S.instrErr && S.instrErrFor !== instrParts().join(SEP)) S.instrErr = null; // only a changed instruction clears it
+  if (instrPending && S.device === "available") instrDebounce = setTimeout(() => checkInstructions().catch((e) => { S.instrErr = e; S.instrErrFor = instrParts().join(SEP); render(); }), 1200);
   recompute();
 }
 
@@ -957,7 +960,7 @@ async function ensureInstructions() {
   S.instrBusy = true;
   S.instrErr = null;
   render();
-  try { await checkInstructions(); } catch (e) { S.instrErr = e; }
+  try { await checkInstructions(); } catch (e) { S.instrErr = e; S.instrErrFor = instrParts().join(SEP); }
   S.instrBusy = false;
   render();
   return !instrUnchecked().length;
@@ -1858,7 +1861,7 @@ const useOwnWord = () => {
   hideAs({ label: v });
 };
 $("menuadd").addEventListener("click", useOwnWord);
-$("menunew").addEventListener("keydown", (e) => { if (e.key === "Enter") useOwnWord(); });
+$("menunew").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) useOwnWord(); }); // not the Enter that picks a 注音 word
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); closeReveal(); } });
 document.addEventListener("mousedown", (e) => {
   if (!$("hidemenu").hidden && !$("hidemenu").contains(e.target)) closeMenu();

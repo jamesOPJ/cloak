@@ -280,3 +280,56 @@ test("list names that are also words: stable code names too, and the answer gets
   assert.equal(m.masked, "Person-001 signed.\nThanks,\nPerson-001");
   assert.equal(R.unmask("Reply to Person-001.", m.map, m.noRestore), "Reply to Grace Liu.");
 });
+// Round-4 audit F045: a full-width colon or brackets (what a Chinese input method types by default) and Chinese,
+// Japanese or Korean words for "password" left passwords, PINs and phone numbers as they were.
+test("F045: full-width colon and brackets, and CJK password words", () => {
+  const vals = (s) => R.ruleSpans(R.cleanInput(s)).map((x) => x.text);
+  assert.ok(vals("password：hunter2").includes("hunter2"));
+  assert.ok(vals("PIN：4821").includes("4821"));
+  assert.ok(vals("電話（０２）２３４５－６７８９").some((v) => /2345-6789/.test(v)));
+  for (const s of ["密碼: hunter2", "密碼：hunter2", "密码：hunter2", "パスワード：hunter2", "비밀번호: hunter2"])
+    assert.ok(vals(s).includes("hunter2"), s);
+  assert.ok(vals("驗證碼：482193，五分鐘內有效。").includes("482193"), "stops at CJK punctuation");
+  assert.equal(R.cleanInput("客戶（王先生）：請回覆。"), "客戶（王先生）：請回覆。", "CJK brackets and colons around CJK stay");
+});
+// Round-4 audit F046: one name part, two people ("Grace" when the text names Grace Liu and Grace Chen, from two
+// lists, or a list and Gemini Nano). Putting back either full name could name the wrong person: "Grace" gets its
+// own placeholder and comes back as "Grace".
+test("F046: a name part two people could own comes back as itself, not as one of them", () => {
+  const text = "Grace Liu (finance) and Grace Chen (legal) both replied. Thanks, Grace";
+  for (const stable of [false, true]) {
+    const lists = [{ name: "Finance", kind: "people", entries: ["Grace Liu"], stable, prefix: "FIN" },
+      { name: "Legal", kind: "people", entries: ["Grace Chen"], stable, prefix: "LEG" }];
+    const m = R.mask(text, R.listSpans(text, lists));
+    const ph = m.masked.match(/Thanks, (\S+)$/)[1];
+    assert.equal(R.unmask(`Thanks, ${ph}`, m.map, m.noRestore), "Thanks, Grace", `stable=${stable}: ${m.masked}`);
+    assert.ok(!/Thanks, Grace$/.test(m.masked), "still hidden");
+  }
+  // a list and Gemini Nano: Grace Liu in the list, Grace Kim found by the model
+  const t2 = "Grace Liu and Grace Kim joined. Thanks, Grace";
+  const model = R.groundSpans(t2, R.parseNameList("PERSON: Grace Kim")).ok.map((x) => ({ ...x, by: "model" }));
+  const spans = [...R.listSpans(t2, [{ name: "C", kind: "people", entries: ["Grace Liu"], stable: false }]), ...model, ...R.nameParts(t2, model)];
+  const m2 = R.mask(t2, spans);
+  assert.equal(R.unmask(m2.masked.replace(/^.* Thanks, /, "Thanks, "), m2.map, m2.noRestore), "Thanks, Grace", m2.masked);
+});
+// Round-4 audit F048 + F051: a list name that is also a word is hidden after a lowercase word (not the/a/an/of), a
+// comma, a title or a greeting, as a speaker label and alone on a signature line; never in a Title Case heading,
+// in ALL CAPS, or at a sentence start. The look-back over spaces is bounded.
+test("F048/F051: list names that are also words, only where they read as a name", () => {
+  const lists = [{ name: "C", kind: "people", entries: ["Grace Liu", "Will Brown", "Bill Chen", "Tom Green"], stable: false }];
+  const m = (t) => R.mask(t, R.listSpans(t, lists)).masked;
+  const t = "Grace Liu, Will Brown, Bill Chen and Tom Green met.";
+  assert.equal(m(`${t}\nHow We Will Grow In 2027\nNOTICE: WE WILL SEND THE BILL TODAY\nVote for the Green Party.`),
+    "[PERSON_1], [PERSON_2], [PERSON_3] and [PERSON_4] met.\nHow We Will Grow In 2027\nNOTICE: WE WILL SEND THE BILL TODAY\nVote for the Green Party.");
+  assert.equal(m(`${t}\nGrace: I'll send it.\nPlease ask Will about it.\nHi Bill, thanks.`),
+    "[PERSON_1], [PERSON_2], [PERSON_3] and [PERSON_4] met.\n[PERSON_1]: I'll send it.\nPlease ask [PERSON_2] about it.\nHi [PERSON_3], thanks.");
+  const spaces = `Grace Liu signed.\n${" ".repeat(80000)}x`;
+  const t0 = Date.now(); m(spaces);
+  assert.ok(Date.now() - t0 < 500, `took ${Date.now() - t0} ms`);
+});
+// Round-4 audit F049: a "none" line must say no (none, no, not, nothing, nor, n/a): "The name is An" names someone.
+test("F049: a NONE line needs a word that says no", () => {
+  assert.equal(R.unreadableNameAnswer("The name is An", "Ask An about it."), true);
+  for (const raw of ["NONE", "No names found.", "The text does not contain any names.", "Nothing to list.", "N/A"])
+    assert.equal(R.unreadableNameAnswer(raw, "Ask An about it."), false, raw);
+});
