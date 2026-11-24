@@ -424,9 +424,33 @@ function renderPreview() {
   }
   renderMasked($("taskpreview"), S.taskMode === "custom" ? S.maskedTask : "");
   $("sentas").hidden = !S.task.trim();
+  outStatus($("sentas"), $("taskstatus"), S.task, S.maskedTask, "instruction");
   renderMasked($("revisepreview"), S.maskedRevise);
   $("revsentas").hidden = !S.revise.trim();
+  outStatus($("revsentas"), $("revstatus"), S.revise, S.maskedRevise, "message");
   $("savetask").disabled = !S.task.trim() || S.saved.includes(S.task.trim());
+}
+
+// The status line of "What the cloud will see" under an instruction or a reply: still checking (the preview is not
+// final), could not be checked, or checked, with what was hidden and what is still visible.
+function outStatus(box, line, part, masked, what) {
+  if (!part.trim()) { line.textContent = ""; return; }
+  const failed = instrFailed() && instrUnchecked().includes(part);
+  const pending = !failed && !nameCache.has(part) && !S.instrOk.has(part);
+  const hidden = [...new Set([...(masked.match(PH) || []), ...[...S.map.keys()].filter((k) => !isTypePh(k) && occursIn(masked, k))])];
+  const names = suggestions(masked).filter((t) => !S.revealed.has(t)).length;
+  const topics = visibleTopics().filter((t) => occursIn(masked, t.text)).length;
+  const visible = [names && `${names} possible name${names === 1 ? "" : "s"} still visible (yellow)`,
+    topics && `${topics} sensitive detail${topics === 1 ? "" : "s"} still visible (purple, click to hide)`].filter(Boolean);
+  const hid = hidden.length ? `${hidden.length} hidden (${describeDropped(hidden)})` : "nothing to hide";
+  const [cls, text] = failed ? ["bad", `⚠ Your ${what} could not be checked for names. Read it yourself before sending${answered(S.instrErr?.said)}`]
+    : pending ? ["busy", `Checking your ${what} for names on this computer… ${hid} so far, not final yet`]
+    : S.instrOk.has(part) ? ["bad", `Sent as written: the check could not read it. ${hid}`]
+    : [visible.length ? "warn" : "ok", `✓ Checked on this computer · ${[hid, ...visible].join(" · ")}`];
+  line.className = `outstatus ${cls}`;
+  line.textContent = text;
+  box.classList.toggle("pending", pending);
+  box.classList.toggle("bad", failed);
 }
 
 // Placeholders plus the user's replacement words currently in use (longest first, whole words).
@@ -781,7 +805,7 @@ function renderAsk() {
       : `${visible === 1 ? "A word that looks like a name is" : `${visible} words that look like names are`} still visible (marked in the preview). Hide ${visible === 1 ? "it" : "them"} in To check, or press again to send ${visible === 1 ? "it" : "them"} as ${visible === 1 ? "it is" : "they are"}.`;
     note.className = "fine center warn";
   }
-  if (hasTask && !S.asking && (armed || instrFailed()) && instrUnchecked().includes(S.task)) { note.textContent = instrNote("instruction", armed); note.className = "fine center warn"; }
+  if (hasTask && !S.asking && armed && instrUnchecked().includes(S.task)) { note.textContent = instrNote("instruction", armed); note.className = "fine center warn"; }
   if (S.changedNote && hasText) { note.textContent = CHANGED; note.className = "fine center warn"; }
 }
 // Words that look like names are still visible and the user has not confirmed a failed check: the first press
@@ -1215,16 +1239,18 @@ function renderRevise() {
   const confirm = needsConfirm();
   btn.disabled = S.asking || S.instrBusy || !S.conv || !convFresh() || !S.revise.trim() || waiting || !navigator.onLine || S.splitError || (confirm && !S.confirmed);
   const gate = S.revise.trim() ? replyGate() : "", k = gate ? gate.split("|").length : 0;
+  const revTopics = S.revise.trim() ? visibleTopics().filter((t) => occursIn(S.maskedRevise, t.text)).length : 0;
   const armed = !S.instrBusy && !S.asking && !!S.revise.trim() && instrArmed() && instrUnchecked().includes(S.revise);
   btn.classList.toggle("armed", armed || (!!gate && S.replyAck === gate && !S.asking && !waiting));
   btn.textContent = S.instrBusy && S.revise.trim() ? "Checking your message…" : S.asking ? "Sending…" : waiting && S.revise.trim() ? "Waiting for the name check…"
     : armed ? "Send as written (not checked)"
-    : gate && S.replyAck === gate ? `Send anyway (${k} possible name${k === 1 ? "" : "s"} visible)` : gate ? `Send (${k} possible name${k === 1 ? "" : "s"} visible)` : "Send";
+    : gate && S.replyAck === gate ? `Send anyway (${k} possible name${k === 1 ? "" : "s"} visible)` : gate ? `Send (${k} possible name${k === 1 ? "" : "s"} visible)`
+    : revTopics ? `Send (${revTopics} sensitive detail${revTopics === 1 ? "" : "s"} visible)` : "Send"; // like Ask in step 3
   if (gate && !S.asking && !waiting) $("revisenote").textContent = S.replyAck === gate
     ? "Press again to send the words that look like names as they are."
     : `${k === 1 ? "A word that looks like a name is" : `${k} words that look like names are`} still visible in your message (marked above). Hide ${k === 1 ? "it" : "them"}, or press Send again to send ${k === 1 ? "it as it is" : "them as they are"}.`;
   else if (!gate && /look like a name|looks like a name/.test($("revisenote").textContent)) $("revisenote").textContent = "";
-  if (!S.asking && !S.instrBusy && S.revise.trim() && (armed || instrFailed()) && instrUnchecked().includes(S.revise)) {
+  if (!S.asking && !S.instrBusy && S.revise.trim() && armed && instrUnchecked().includes(S.revise)) {
     $("revisenote").textContent = instrNote("message", armed);
     $("revisenote").className = "fine warn";
   } else if (!S.asking && S.revise.trim() && confirm && !S.confirmed) $("revisenote").textContent = "Cloak could not check everything. Confirm in step 3 first.";

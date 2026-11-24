@@ -127,8 +127,15 @@ somewhere else.
 ## Step 3: Ask the cloud
 
 Write what the cloud AI should do, for example *Rewrite this politely and keep every detail*. Your instruction is
-checked for names too: **Sent as** shows what will really be sent. **Save this instruction** keeps it as a button
-for next time.
+checked for names too. The box **What the cloud will see** under it shows exactly what will be sent, and its first
+line says how far the check is:
+
+- *Checking your instruction for names on this computer… not final yet*: the preview is faded until the check ends.
+- *✓ Checked on this computer · 1 hidden (1 name)*: what was hidden, and anything still visible (yellow: possible
+  names, purple: sensitive details, click to hide).
+- A red line: the check could not read Gemini Nano's answer (what it answered is shown). Read your instruction yourself.
+
+**Save this instruction** keeps it as a button for next time.
 
 Press **Ask cloud Gemini**. Cloak may stop once to make sure:
 
@@ -160,7 +167,11 @@ computer.
   *Show which ones* to see them; only you can). **Ask again, keep everything** asks for them.
 
 **Keep chatting** in the box under the answer: Enter sends, Shift+Enter adds a line. Every message is hidden first,
-and a value keeps the same label for the whole conversation.
+and a value keeps the same label for the whole conversation: below, Tom Lin is still `[PERSON_3]`, and the new phone
+number is hidden too. The same **What the cloud will see** box shows your reply exactly as it will be sent, and the
+**Send** button says when a sensitive detail is still visible.
+
+![A reply, checked on this computer, exactly as the cloud will see it](guide/reply.jpg)
 
 ---
 

@@ -163,8 +163,11 @@
       <span class="fine">your instruction is protected too</span></label>
     <div id="saved" class="chips saved" aria-label="Your saved instructions"></div>
     <textarea id="task" rows="2" placeholder="Write your own instruction, e.g. Rewrite this more politely and keep every detail."></textarea>
+    <div class="outbox" id="sentas" hidden>
+      <div class="outhead"><span class="outtitle">What the cloud will see</span> <span id="taskstatus" class="outstatus" role="status"></span></div>
+      <div id="taskpreview" class="outtext"></div>
+    </div>
     <div class="taskrow">
-      <p class="fine sentas" id="sentas" hidden>Sent as: <span id="taskpreview" class="inlineprev"></span></p>
       <button id="savetask" class="ghost small" disabled title="Keep this instruction as a button for next time (saved only in Chrome on this computer)">Save this instruction</button>
     </div>
     <label id="confirmwrap" class="confirm" hidden><input type="checkbox" id="confirm"> <span id="confirmtext"></span></label>
@@ -187,8 +190,11 @@
     </div>
     <div class="composer">
       <textarea id="revise" rows="2" placeholder="Reply or ask for changes… e.g. Make it shorter.  (Enter sends · Shift+Enter for a new line · protected too)"></textarea>
+      <div class="outbox" id="revsentas" hidden>
+        <div class="outhead"><span class="outtitle">What the cloud will see</span> <span id="revstatus" class="outstatus" role="status"></span></div>
+        <div id="revisepreview" class="outtext"></div>
+      </div>
       <div class="taskrow">
-        <p class="fine sentas" id="revsentas" hidden>Sent as: <span id="revisepreview" class="inlineprev"></span></p>
         <button id="revisebtn" class="primary small" disabled>Send</button>
       </div>
       <p id="revisenote" class="fine"></p>
