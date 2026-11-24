@@ -59,14 +59,19 @@ function inkRows(canvas) {
   return ink;
 }
 
-function crop(src, y0, y1, maxW) {
-  const s = Math.min(1, maxW / src.width);
+// Gemini Nano takes square pictures; anything else is stretched to a square (Chrome logs "Image input will be stretched
+// from 3.52:1 to a square aspect ratio. This may adversely affect AI model comprehension."), which turns a strip of
+// two lines into tall, squashed letters. With square = true the strip is centred on white instead: never stretched.
+function crop(src, y0, y1, maxW, square = false) {
+  const s = Math.min(1, maxW / (square ? Math.max(src.width, y1 - y0) : src.width));
+  const w = Math.max(1, Math.round(src.width * s)), h = Math.max(1, Math.round((y1 - y0) * s));
+  const side = Math.max(w, h);
   const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(src.width * s));
-  c.height = Math.max(1, Math.round((y1 - y0) * s));
+  c.width = square ? side : w;
+  c.height = square ? side : h;
   const g = c.getContext("2d");
   g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
-  g.drawImage(src, 0, y0, src.width, y1 - y0, 0, 0, c.width, c.height);
+  g.drawImage(src, 0, y0, src.width, y1 - y0, square ? Math.round((side - w) / 2) : 0, square ? Math.round((side - h) / 2) : 0, w, h);
   return c;
 }
 
@@ -81,7 +86,7 @@ export async function readCanvas(canvas, { ratio = AI.ocrStrip(), signal, onStri
     if (signal?.aborted) break;
     const [y0, y1] = strips[i];
     onStrip?.(i, strips.length, [y0 / canvas.height, y1 / canvas.height]);
-    const img = crop(canvas, y0, y1, whole ? 2048 : 1536);
+    const img = crop(canvas, y0, y1, whole ? 2048 : 1536, AI.ocrPad() === "square");
     const before = joinStrips(parts);
     const r = await AI.readPicture(await asBase64(img), prompt,
       onText && ((t) => onText(joinStrips([before, cleanOcr(t)]), i)));

@@ -70,6 +70,8 @@ export const DEFAULTS = {
     "Output only the text.",
   // How a picture is cut before Nano reads it: "whole" or the height of each strip as a share of its width.
   ocr_strip: "0.75",
+  // "square": each strip is centred on white in a square picture (Nano would otherwise stretch it); "none": as before
+  ocr_pad: "square",
   cloud_model: "gemini-3.5-flash-lite",
   chunk_chars: "1800",
 };
@@ -110,6 +112,7 @@ const VALID = {
   clues_prompt: (v) => v.includes("{text}"),
   chunk_chars: (v) => Number(v) >= 300,
   ocr_strip: (v) => v === "whole" || Number(v) > 0,
+  ocr_pad: (v) => v === "square" || v === "none",
 };
 export const validConfig = (key, v) => !!v && (!VALID[key] || VALID[key](v));
 function cfg(key) {
@@ -193,6 +196,7 @@ export function enablePictures(onProgress) {
 }
 
 export const ocrStrip = () => cfg("ocr_strip");
+export const ocrPad = () => cfg("ocr_pad");
 
 /** On-device only. Reads the text in one PNG (base64, no data: prefix). Returns the text Nano wrote.
  *  onText(textSoFar) is called while Nano is still writing, so the panel can show the words as they come. */

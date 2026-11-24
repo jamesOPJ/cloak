@@ -49,6 +49,13 @@
       "valueType": "STRING",
       "description": "How a picture is cut before Nano reads it: 'whole' or strip height as a share of the width."
     },
+    "ocr_pad": {
+      "defaultValue": {
+        "value": "square"
+      },
+      "valueType": "STRING",
+      "description": "Pictures given to Nano: 'square' centres each strip on white (no stretching), 'none' sends the strip as cut."
+    },
     "cloud_model": {
       "defaultValue": {
         "value": "gemini-3.5-flash-lite"
