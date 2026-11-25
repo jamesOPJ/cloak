@@ -353,3 +353,24 @@ test("a greeting in front of a name is not part of it", () => {
   assert.equal(m.masked, "Hi [PERSON_1],\n\nThe report is late.\n\nThanks,\n[PERSON_2]");
   assert.equal(R.unmask("Hi [PERSON_1], noted. [PERSON_2]", m.map), "Hi Daniel, noted. Mark Ellison");
 });
+// Mac recording 11-25: "also copy sarah lin" in a reply got a new placeholder; Sarah Lin was [PERSON_2] in the first
+// message. The same name in another case is the same person: it keeps its placeholder.
+test("a name typed in another case keeps the placeholder it already has", () => {
+  const first = "Hi Daniel, Sarah Lin is on leave.";
+  const m1 = R.mask(first, R.groundSpans(first, R.parseNameList("PERSON: Daniel\nPERSON: Sarah Lin")).ok);
+  const doc = `${first}\n\nalso copy sarah lin and SARAH LIN.`;
+  const spans = R.groundSpans(doc, R.parseNameList("PERSON: Daniel\nPERSON: Sarah Lin\nPERSON: sarah lin\nPERSON: SARAH LIN")).ok;
+  const m2 = R.mask(doc, spans, m1.assign);
+  assert.equal(m2.masked, "Hi [PERSON_1], [PERSON_2] is on leave.\n\nalso copy [PERSON_2] and [PERSON_2].");
+  assert.equal(m2.map.get("[PERSON_2]"), "Sarah Lin", "restored as first written");
+});
+// Mac recording 11-25: "Translate the email into Traditional Chinese." stopped once at "1 possible name visible".
+// Languages, scripts and nationalities are not names.
+test("languages and nationalities do not look like names; the AI use record and Cloak are never machine-translated", () => {
+  assert.deepEqual(R.suggestions("Translate the email into Traditional Chinese."), []);
+  assert.deepEqual(R.suggestions("Put it in Simplified Chinese and Brazilian Portuguese for the Mexican team."), []);
+  assert.ok(R.suggestions("Copy Sarah Lin and Tom Park.").includes("Tom Park"), "real names are still flagged");
+  const html = recordHtml(buildRecord({ allMap: new Map(), turns: [{ role: "user", at: 1, content: "x" }, { role: "model", at: 2, raw: "y" }] }, { version: "v", cloudModel: "m" }));
+  assert.match(html, /<html lang="en" translate="no">/);
+  assert.match(html, /<meta name="google" content="notranslate">/);
+});

@@ -1108,6 +1108,8 @@ function histParts() {
 
 async function sendConversation() {
   S.asking = true;
+  S.askT0 = Date.now(); // before the waiting bubble is first drawn (it showed the previous request's seconds)
+  S.cloudTry = null;
   renderAsk();
   renderRevise();
   renderThread(true);

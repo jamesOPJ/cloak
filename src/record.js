@@ -48,7 +48,8 @@ export function recordHtml(r) {
   const row = (k, v) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`;
   const turn = (t) => `<section class="${t.role}"><h3>${t.role === "user" ? "Sent to the cloud" : "Received from the cloud"}` +
     `${t.at ? ` · ${esc(when(t.at))}` : ""}</h3><pre>${esc(t.text)}</pre></section>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>AI use record — Cloak</title><style>
+  // translate="no": a browser must not offer to send this page to a translation service, or change its words
+  return `<!doctype html><html lang="en" translate="no"><head><meta charset="utf-8"><meta name="google" content="notranslate"><title>AI use record — Cloak</title><style>
 body{font:15px/1.5 system-ui,sans-serif;max-width:820px;margin:32px auto;padding:0 16px;color:#1b2233}
 h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 8px}h3{font-size:13px;margin:0 0 4px;color:#5d6576}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid #e2e4e9}

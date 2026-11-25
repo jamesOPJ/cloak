@@ -626,6 +626,7 @@ export function customSpans(text, groups) {
 // Same value -> same placeholder; [TYPE_n] numbered in reading order; user rules use their own word.
 // `prior`: the `assign` of an earlier mask() in the same conversation. Values keep the placeholder they had, and new
 // values get the next free number, so "[PERSON_2]" means the same person in every message (it once moved to another).
+const foldKey = (k) => k.toLowerCase().replace(/\s+/g, " ");
 export function mask(text, spans, prior = null) {
   // One name part, two people ("Grace" when the text names Grace Liu and Grace Chen, from two lists, or a list and
   // Gemini Nano): putting back either full name could name the wrong person, so the part gets its own placeholder
@@ -670,6 +671,12 @@ export function mask(text, spans, prior = null) {
     const s = targetOf(s0) || s0;
     const key = (s.label ? "L:" + s.label : "T:" + s.type) + "\u0000" + s.text;
     let ph = phOfValue.get(key);
+    // the same value in another case ("sarah lin", "SARAH LIN" after "Sarah Lin") is the same person: same placeholder
+    // (Mac recording 11-25: a reply typed in lowercase got a new one)
+    if (!ph && !s.label) {
+      const fk = foldKey(key);
+      for (const [k, v] of phOfValue) if (foldKey(k) === fk) { ph = v; phOfValue.set(key, v); break; }
+    }
     if (!ph) {
       if (s.label) ph = s.label;
       else {
@@ -741,11 +748,16 @@ export function droppedPlaceholders(reply, map) {
 
 // Capitalized word pairs still visible after masking: shown to the user as "maybe a name?".
 // Every adjacent pair is checked, so "Patient Grace Liu" still yields "Grace Liu".
+// Languages, scripts and nationalities: "Translate it into Traditional Chinese" names nobody (Mac recording 11-25).
+const LANGUAGE_WORDS = new Set(("Chinese Mandarin Cantonese Taiwanese English Japanese Korean French German Spanish Portuguese Italian Dutch " +
+  "Russian Arabic Hindi Thai Vietnamese Indonesian Malay Turkish Polish Swedish Norwegian Danish Finnish Greek Hebrew Czech " +
+  "Hungarian Romanian Ukrainian Tagalog Filipino Persian Farsi Urdu Bengali Tamil Swahili Latin American British Canadian " +
+  "Australian Brazilian Mexican European Asian African Traditional Simplified").split(" "));
 export function suggestions(masked) {
   const out = new Set();
   const words = [...masked.matchAll(new RegExp(`${WL}${CAP}${WR}`, "g"))];
   // ALL-CAPS words are headings ("ADDRESSEE ONLY"), not names
-  const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w) && !COMMON_WORDS.has(w) && !/^[A-Z][A-Z'’-]+$/.test(w);
+  const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w) && !COMMON_WORDS.has(w) && !LANGUAGE_WORDS.has(w) && !/^[A-Z][A-Z'’-]+$/.test(w);
   for (let k = 0; k + 1 < words.length; k++) {
     const a = words[k], b = words[k + 1];
     const gap = masked.slice(a.index + a[0].length, b.index);
