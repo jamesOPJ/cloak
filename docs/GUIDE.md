@@ -210,7 +210,7 @@ how you worked; it is not a cryptographic proof.
 
 | Message | What it means | What to do |
 |---|---|---|
-| *This computer can't run Chrome's built-in AI* | Gemini Nano can't run here. | Use a computer that meets the requirements above, or watch the 2-minute demo linked on that screen. |
+| *This computer can't run Chrome's built-in AI* | Gemini Nano can't run here. | Use a computer that meets the requirements above, or watch the 3-minute demo linked on that screen. |
 | *Downloading Gemini Nano…* | First-time download. | Keep Chrome open; Cloak opens when it finishes. |
 | *⚠ Could not be checked for names* (red, above the preview) | Gemini Nano answered in a way Cloak could not read; what it answered is shown. | Read the preview yourself, tick the box, then send; or edit the text to check again. |
 | *Your message could not be checked for names on this computer* | Same, for a reply. | Read it yourself. Fix it and the check runs again, or press the red **Send as written (not checked)** button to send it as it is (the AI use record counts it). |

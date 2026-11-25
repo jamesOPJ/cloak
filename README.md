@@ -18,7 +18,7 @@ cardiologist at [ORG_1]"), **it checks every answer** (which of your details the
 number put back), and **it keeps an AI use record**, a disclosure to paste and the full exchange exactly as sent, for
 the employer, client, court or journal that asks how AI was used.
 
-**Demo video (2 min):** https://youtu.be/boBpP_FBZyE · **How to use it, step by step:** [docs/GUIDE.md](docs/GUIDE.md)
+**Demo video (2:44, recorded on a MacBook with the real Gemini Nano):** https://youtu.be/LtFT3WnTtVI · **How to use it, step by step:** [docs/GUIDE.md](docs/GUIDE.md)
 (also inside Cloak: **How to use Cloak**, top right)
 
 ![One box like any AI chat: your message, exactly what the cloud will see under it, your chats on the left and the Hidden items panel on the right](docs/chat.png)
@@ -120,7 +120,7 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
 ## Try it (judges)
 
 No computer that can run Gemini Nano? Cloak locks itself on purpose when the on-device model cannot run (it never
-falls back to the cloud), so the [demo video](https://youtu.be/boBpP_FBZyE) shows the whole flow, recorded on a
+falls back to the cloud), so the [demo video](https://youtu.be/LtFT3WnTtVI) shows the whole flow, recorded on a
 MacBook with the real Gemini Nano. Tip: `chrome://on-device-internals` shows whether the Gemini Nano model is already
 on your computer; if it is, Cloak works at once.
 
@@ -176,7 +176,7 @@ node build.mjs --zip    # also cloak.zip
 ## Tests
 
 ```
-npm test                # 146 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
+npm test                # 157 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
 node e2e/privacy.e2e.mjs [--dark] [--narrow] [--download] [--no-fake]
 node e2e/files.e2e.mjs  # PDFs, screenshots, scanned pages (fictional files in test/fixtures)
 ```

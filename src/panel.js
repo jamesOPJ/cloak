@@ -764,8 +764,8 @@ function renderDevice() {
 // A privacy tool must not offer a "half-protected" mode, so the whole app stays hidden (and inert)
 // until the on-device model is downloaded. The download only starts after the user agrees.
 // For anyone who has to wait for the download, or whose computer cannot run Gemini Nano.
-const DEMO_VIDEO = "https://youtu.be/boBpP_FBZyE";
-const demoLink = (lead) => el("p", {}, lead, el("a", { href: DEMO_VIDEO, target: "_blank", rel: "noopener" }, "watch the 2-minute demo"), ".");
+const DEMO_VIDEO = "https://youtu.be/LtFT3WnTtVI";
+const demoLink = (lead) => el("p", {}, lead, el("a", { href: DEMO_VIDEO, target: "_blank", rel: "noopener" }, "watch the 3-minute demo"), ".");
 
 function renderGate() {
   const ready = S.device === "available";
