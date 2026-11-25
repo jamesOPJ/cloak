@@ -154,8 +154,10 @@ function cloudModel() {
   if (!cloud || key !== cloudKey) {
     cloud = getGenerativeModel(ai, {
       mode: InferenceMode.ONLY_IN_CLOUD,
-      inCloudParams: { model: cfg("cloud_model"), systemInstruction: cfg("cloud_system") },
-    });
+      // a cap on the answer's length: without one, an answer that starts repeating itself runs until the SDK gives up
+      // after 180 s ("Timeout has expired"; Mac test 11-24, an .env snippet). 8192 tokens is ~6,000 words.
+      inCloudParams: { model: cfg("cloud_model"), systemInstruction: cfg("cloud_system"), generationConfig: { maxOutputTokens: 8192 } },
+    }, { timeout: CLOUD_TIMEOUT_MS });
     cloudKey = key;
   }
   return cloud;
@@ -277,15 +279,19 @@ async function runChunks(promptKey, text, onChunk) {
 
 // Google sometimes answers 500/503 "This model is currently experiencing high demand" for a moment: try twice
 // more (after 1.5 s and 4 s) before giving up. The same placeholder text is sent again, nothing more.
+// One cloud request waits at most this long (the SDK's own limit is 180 s). On a real Mac (11-25) a request now and
+// then hung for the full 180 s while the same text sent again answered in 2 s: give up sooner and send it again.
+export const CLOUD_TIMEOUT_MS = 75000;
 const BUSY_WAITS = [1500, 4000];
-async function withRetry(call, onRetry) {
+export async function withRetry(call, onRetry, waits = BUSY_WAITS) {
   for (let i = 0; ; i++) {
     try { return await call(); } catch (e) {
       const status = Number(e?.customErrorData?.status || (String(e?.message || "").match(/\[(\d{3})/) || [])[1]);
-      const busy = [429, 500, 502, 503, 504].includes(status) || /overloaded|high demand|try again later|temporarily unavailable/i.test(String(e?.message || ""));
-      if (!busy || i >= BUSY_WAITS.length) { try { e.busy = busy; e.attempts = i + 1; } catch { /* frozen error */ } throw e; }
-      onRetry?.(i + 2, BUSY_WAITS.length + 1); // "trying again (2 of 3)"
-      await new Promise((r) => setTimeout(r, BUSY_WAITS[i]));
+      const busy = [429, 500, 502, 503, 504].includes(status) ||
+        /overloaded|high demand|try again later|temporarily unavailable|timeout has expired|timed out/i.test(String(e?.message || ""));
+      if (!busy || i >= waits.length) { try { e.busy = busy; e.attempts = i + 1; } catch { /* frozen error */ } throw e; }
+      onRetry?.(i + 2, waits.length + 1); // "trying again (2 of 3)"
+      await new Promise((r) => setTimeout(r, waits[i]));
     }
   }
 }

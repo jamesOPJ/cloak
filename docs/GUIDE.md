@@ -215,7 +215,8 @@ how you worked; it is not a cryptographic proof.
 | *⚠ Could not be checked for names* (red, above the preview) | Gemini Nano answered in a way Cloak could not read; what it answered is shown. | Read the preview yourself, tick the box, then send; or edit the text to check again. |
 | *Your message could not be checked for names on this computer* | Same, for a reply. | Read it yourself. Fix it and the check runs again, or press the red **Send as written (not checked)** button to send it as it is (the AI use record counts it). |
 | *Your text changed while Cloak was checking it* | You edited while Send was checking. | Wait for the check, then press Send again. |
-| *Google is busy; Cloak is trying again (2 of 3)…* | Google's servers are overloaded for a moment. | Wait: Cloak tries up to three times on its own. |
+| *Cloud Gemini is answering… 34 s · Google is slower than usual* | Google is taking longer than usual (now and then a request hangs). | Wait: after 75 s Cloak sends it again on its own. |
+| *Google did not answer; Cloak is trying again (2 of 3)…* | Google's servers were busy or did not answer in time. | Wait: Cloak tries up to three times on its own. |
 | *Cloud Gemini is busy right now* | Google's servers are overloaded for a moment. Cloak already tried three times. | Your text and conversation are still there: press again in a minute. |
 | *indirect clues: check failed* | Gemini Nano did not answer the clue check in a usable way (what it answered is shown). | Press **Check for indirect clues** again, or read the preview yourself. |
 | Red parts, *Not English* | Cloak finds names in English only. | Hide those parts by selecting them, or add the words to Your rules. |

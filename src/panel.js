@@ -95,7 +95,16 @@ function el(tag, props = {}, ...kids) {
 // ---------- state -> masked text ----------
 function allSpans() { return [...S.custom, ...S.list, ...S.rule, ...S.model, ...S.repair, ...S.user]; }
 function recompute() {
-  const spans = allSpans().filter((s) => !S.revealed.has(s.text) && !s.text.includes("\u2042"));
+  const spans0 = allSpans().filter((s) => !S.revealed.has(s.text) && !s.text.includes("\u2042"));
+  // "Mark" in a reply and "Mark Ellison" in the text are one person: the same placeholder, so the cloud does not take
+  // them for two people (Mac recording 11-25: "a reply from Daniel to Mark" got two new placeholders). Only when the
+  // word belongs to a single full name ("Lin" in Sarah Lin and Tom Lin keeps its own).
+  const full = [...new Set(spans0.filter((x) => x.type === "PERSON" && !x.sameAs && !x.label && /\s/.test(x.text.trim())).map((x) => x.text))];
+  const spans = spans0.map((x) => {
+    if (x.type !== "PERSON" || x.sameAs || x.label || /\s/.test(x.text.trim())) return x;
+    const owners = full.filter((f) => f.split(/\s+/).includes(x.text));
+    return owners.length === 1 ? { ...x, sameAs: owners[0] } : x;
+  });
   // inside a conversation, values keep the placeholder they were sent with (new ones get the next number)
   const { masked, map, noRestore, pieces, assign } = mask(S.doc, spans, S.conv && convFresh() ? S.conv.assign : null);
   S.assign = assign;
@@ -1107,9 +1116,14 @@ async function sendConversation() {
     // the table this message was sent with: the answer is restored with it even if the text changes meanwhile
     const sent = { map: new Map([...(S.conv.allMap || []), ...S.map]), noRestore: new Set(S.noRestore) };
     S.cloudTry = null;
-    const r = await AI.chatCloud(turns, (n, of) => { S.cloudTry = `${n} of ${of}`; renderThread(true); });
+    // the waiting bubble counts the seconds: a slow Google is visible, not a frozen screen (Mac recording 11-25)
+    S.askT0 = Date.now();
+    clearInterval(S.askTick);
+    S.askTick = setInterval(() => { const b = $("thread").querySelector(".bubble.typing"); if (b) b.textContent = waitingText(); }, 1000);
+    const r = await AI.chatCloud(turns, (n, of) => { S.cloudTry = `${n} of ${of}`; S.askT0 = Date.now(); renderThread(true); });
     return { ...r, sent };
   } finally {
+    clearInterval(S.askTick);
     S.asking = false;
     renderAsk();
     renderRevise();
@@ -1161,7 +1175,9 @@ async function persistChat() {
   if (!c || prefs.history === false) return;
   c.id ||= crypto.randomUUID();
   const names = [S.text, ...histParts()].filter((p) => nameCache.has(p)).map((p) => [p, nameCache.get(p)]);
-  const first = String(c.masked || "").split("\n").map((l) => l.trim()).find(Boolean) || "Chat"; // placeholders, no real names
+  const lines = String(c.masked || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const words = (l) => l.replace(/\[[A-Z]+_\d+\]/g, " ").split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w)).length;
+  const first = lines.find((l) => words(l) >= 3) || lines[0] || "Chat"; // placeholders only, no real names
   try {
     await H.saveChat({ id: c.id, title: first.slice(0, 90), updated: Date.now(),
       data: { v: 1, conv: c, original: S.text, user: S.user, revealed: S.revealed, topicsKept: S.topicsKept, checked: S.checked, names } });
@@ -1176,6 +1192,7 @@ async function openChat(id) {
   try { rec = await H.loadChat(id); } catch { /* reported below */ }
   if (!rec) { chatsNote("This chat could not be opened."); renderChats(); return; }
   const d = rec.data;
+  clearFileNote();
   for (const [p, e] of d.names || []) nameCache.set(p, e);
   S.user = d.user || [];
   S.revealed = d.revealed || new Set();
@@ -1194,6 +1211,7 @@ async function openChat(id) {
   requestAnimationFrame(() => $("thread").lastElementChild?.scrollIntoView({ block: "end" }));
 }
 function newChat() {
+  clearFileNote();
   S.conv = null;
   S.chatId = null;
   S.textOpen = true;
@@ -1250,6 +1268,13 @@ function setChatsOpen(open, remember = true) {
   });
   renderChats();
 }
+function waitingText() {
+  const s = Math.round((Date.now() - (S.askT0 || Date.now())) / 1000);
+  const head = S.cloudTry ? `Google did not answer; Cloak is trying again (${S.cloudTry})…` : "Cloud Gemini is answering…";
+  if (s < 5) return head;
+  if (s < 20) return `${head} ${s} s`;
+  return `${head} ${s} s · Google is slower than usual. Cloak sends it again on its own after ${Math.round(AI.CLOUD_TIMEOUT_MS / 1000)} s.`;
+}
 function failNote(where, e) {
   const raw = String(e?.message || e);
   // what Google said, without the long request address in front of it
@@ -1278,6 +1303,7 @@ async function ask() {
     asIs: new Set(sentAsIs(`${task}\n${masked}`)), unchecked: S.instrOk.has(S.task) ? 1 : 0,
     turns: [{ role: "user", kind: "first", at: Date.now(), task, text: masked, content: task ? `${task}\n\n---\n${masked}` : masked }] };
   $("result").hidden = false;
+  clearFileNote();
   render(); // chat layout: the box below becomes the reply box
   try {
     addAnswer(await sendConversation());
@@ -1388,8 +1414,7 @@ function renderThread(waiting = false) {
       viewBtn("sent", "As sent", "Exactly what the cloud returned, with placeholders")));
     out.push(b);
   });
-  if (waiting) out.push(el("div", { class: "bubble ai typing" },
-    S.cloudTry ? `Google is busy; Cloak is trying again (${S.cloudTry})…` : "Cloud Gemini is answering…"));
+  if (waiting) out.push(el("div", { class: "bubble ai typing", role: "status" }, waitingText()));
   box.replaceChildren(...out);
   $("recordrow").hidden = waiting || !c.turns.some((t) => t.role === "model");
 }
@@ -1830,7 +1855,10 @@ async function readFiles(list) {
 }
 $("file").addEventListener("change", (e) => { const fs = [...e.target.files]; e.target.value = ""; readFiles(fs); });
 $("filestop").addEventListener("click", () => F.abort?.abort());
-$("fileok").addEventListener("click", () => { F.msg = ""; F.need = null; F.retry = null; F.freshFrom = null; renderFile(); });
+// the note about a file that was read belongs to the message it went into: gone with OK, a new chat, another chat,
+// or once that message is sent (Mac recording 11-25: it stayed above the reply box of every later chat)
+function clearFileNote() { if (F.busy) return; F.msg = ""; F.need = null; F.retry = null; F.freshFrom = null; renderFile(); }
+$("fileok").addEventListener("click", clearFileNote);
 $("fileshow").addEventListener("click", showFresh);
 $("fileenable").addEventListener("click", async () => {
   const retry = F.retry;

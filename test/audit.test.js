@@ -343,3 +343,13 @@ test("lowercase names found by Gemini Nano are kept; lowercase generic phrases a
   assert.deepEqual(keep("tell my manager and the client", "PERSON: my manager\nPERSON: the client"), []);
   assert.deepEqual(keep("The Company will pay.", "ORG: The Company"), []);
 });
+// Mac recording 11-25: Gemini Nano listed "PERSON: Hi Daniel", so "Hi Daniel," became [PERSON_1] and every answer that
+// began "Hi [PERSON_1]," came back as "Hi Hi Daniel,". A greeting is not part of a name.
+test("a greeting in front of a name is not part of it", () => {
+  const got = R.parseNameList("PERSON: Hi Daniel\nPERSON: Dear Ms. Carter\nPERSON: Thanks, Mark Ellison\nPERSON: Hope Lee\nORG: Best Buy").map((x) => x.text);
+  assert.deepEqual(got, ["Daniel", "Ms. Carter", "Mark Ellison", "Hope Lee", "Best Buy"]);
+  const text = "Hi Daniel,\n\nThe report is late.\n\nThanks,\nMark Ellison";
+  const m = R.mask(text, R.groundSpans(text, R.parseNameList("PERSON: Hi Daniel\nPERSON: Mark Ellison")).ok);
+  assert.equal(m.masked, "Hi [PERSON_1],\n\nThe report is late.\n\nThanks,\n[PERSON_2]");
+  assert.equal(R.unmask("Hi [PERSON_1], noted. [PERSON_2]", m.map), "Hi Daniel, noted. Mark Ellison");
+});

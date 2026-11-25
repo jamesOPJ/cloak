@@ -438,6 +438,7 @@ function jsonNames(raw) {
   return out.length ? out : null;
 }
 // Each item also says whether the model labeled it ("PERSON: ...").
+const GREETING = /^(?:hi|hello|hey|hiya|dear|greetings|thanks|thank you|cheers|regards|best regards|kind regards|sincerely),?\s+(?=\S)/i;
 function parseNameLines(raw) {
   const json = jsonNames(raw);
   if (json) return json;
@@ -452,6 +453,10 @@ function parseNameLines(raw) {
     for (let v of value.split(/\s*[|;]\s*/)) {
       v = v.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
       if (!v || /[<>]/.test(v)) continue; // "<name>" echoed from the prompt
+      // "Hi Daniel" (Mac recording 11-25): the greeting is not part of the name, or every answer that greets
+      // [PERSON_1] would come back as "Hi Hi Daniel"
+      if (kind === "PERSON" || (!kind && guessType(v) === "PERSON")) v = v.replace(GREETING, "").replace(/[,;:]+$/, "");
+      if (!v) continue;
       out.push({ text: v, type: kind || guessType(v), labeled: !!kind });
     }
   }

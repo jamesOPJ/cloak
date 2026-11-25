@@ -20,3 +20,15 @@ test("ordinary objects that happen to have a __map field stay objects", () => {
   const back = unpack(pack({ a: { __map: [1], other: 2 } }));
   assert.deepEqual(back.a, { __map: [1], other: 2 });
 });
+
+// Mac recording 11-25: a cloud request now and then hung for the SDK's full 180 s, and the same text sent again
+// answered in 2 s. A request that times out is sent again, like a busy one.
+import { withRetry } from "../src/ai.js";
+test("a cloud request that timed out is sent again; other errors are not", async () => {
+  let n = 0, tries = [];
+  const r = await withRetry(async () => { if (++n < 3) throw new Error("Timeout has expired."); return "ok"; }, (i, of) => tries.push(`${i}/${of}`), [1, 1]);
+  assert.equal(r, "ok"); assert.deepEqual(tries, ["2/3", "3/3"]);
+  let m = 0;
+  await assert.rejects(withRetry(async () => { m++; throw new Error("[400] bad request"); }, null, [1, 1]));
+  assert.equal(m, 1);
+});
