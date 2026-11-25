@@ -35,15 +35,16 @@ It works like any AI chat, with one difference: before anything is sent, you see
 - **Open a PDF or picture** with the button under the box, **drop** a file on the page, or **paste a screenshot**.
   PDFs with text are read inside the extension (pdf.js); pictures and scanned pages are read by Gemini Nano on
   your computer. The file itself is never sent. Text read from a picture can contain misread words: compare it with
-  the file.
+  the file. During a chat, a file's text goes into the reply box, so the conversation goes on.
 - **From any web page**: select text (for example in your webmail), right-click, and choose
   **Hide private data with Cloak**. Cloak opens with that text in the box, line breaks kept.
   If Cloak already has text, nothing is replaced until you choose:
 
   ![Text from another page waits for your choice](guide/right-click.jpg)
 
-  **Replace your text** starts over with the new text (the current conversation goes away), **Add below** adds it
-  under your text, **Ignore** drops it.
+  **Replace your text** starts over with the new text, **Add below** adds it under your text, **Ignore** drops it.
+  During a chat the choices are **Add to your reply** (into the reply box) and **New chat with it**; the chat you
+  were in stays in **Chats**.
 
 ---
 
@@ -174,8 +175,10 @@ name shows up in Hidden items while you write, and the **Send** button says when
 - **Click a chat** to open it again: the answers with the real values, the same labels for the same people (a reply
   that names Sarah Lin again still sends `[PERSON_2]`), the reply box, and **Show how you used AI**.
 - **×** asks first (*Delete?*); a second press deletes the chat from this computer. **Delete all chats** works the
-  same way.
-- Untick **Save chats on this computer** to stop saving new answers (chats already saved stay until you delete them).
+  same way. A deleted chat is not saved again, even if it is still open in another Cloak tab.
+- Untick **Save chats on this computer** to stop saving new answers, in every Cloak tab (chats already saved stay
+  until you delete them).
+- While Cloud Gemini is answering, wait for the answer before you start a new chat or open another one.
 
 ---
 

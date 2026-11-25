@@ -833,9 +833,16 @@ try {
     const banner = await page.evaluate(() => document.getElementById("incominginfo").textContent);
     const unchanged = (await page.evaluate(() => document.getElementById("text").value)) === before;
     (/mail\.example\.com/.test(banner) && unchanged) ? pass(`text from another page waits for a choice: "${banner}"`) : fail(`incoming banner: ${banner} unchanged=${unchanged}`);
+    // mid-chat (round-5 audit): the text goes into the reply box; the first message and the chat stay as they are
+    const label = await page.evaluate(() => document.getElementById("incadd").textContent);
+    const revBefore = await page.evaluate(() => document.getElementById("revise").value);
     await page.evaluate(() => document.getElementById("incadd").click());
-    const added = await page.evaluate(() => document.getElementById("text").value);
-    (added.startsWith(before.trim()) && added.endsWith(PICK)) ? pass("'Add below' keeps the text and adds the new one with its line breaks") : fail(`add below: ${JSON.stringify(added.slice(-80))}`);
+    const after = await page.evaluate(() => ({ text: document.getElementById("text").value, revise: document.getElementById("revise").value,
+      chatting: document.body.classList.contains("chatting") }));
+    (label === "Add to your reply" && after.text === before && after.chatting && after.revise.startsWith(revBefore.trim()) && after.revise.endsWith(PICK))
+      ? pass("mid-chat 'Add to your reply' puts the text in the reply box with its line breaks; the chat stays")
+      : fail(`add to reply: label=${label} chatting=${after.chatting} textSame=${after.text === before} revise=${JSON.stringify(after.revise.slice(-80))}`);
+    await page.evaluate(() => { const r = document.getElementById("revise"); r.value = ""; r.dispatchEvent(new Event("input", { bubbles: true })); });
     const left = await page.evaluate(() => chrome.storage.session.get("incoming"));
     !left.incoming ? pass("the handed-over text is deleted from Chrome's memory once taken") : fail("incoming text left in storage.session");
     await helper.close();

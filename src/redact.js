@@ -87,7 +87,8 @@ const RULES = [
   // ends at a space or at CJK punctuation ("驗證碼：482193，五分鐘內有效")
   ["SECRET", /(?:密碼|密码|口令|驗證碼|验证码|PIN碼|PIN码|パスワード|暗証番号|비밀번호)\s{0,3}[:：=＝]\s{0,3}(?<v>[^\s`，。、；！？「」]+)/g],
   ["ID", /\b[A-Z]{1,4}-\d{3,}(?:-\d+)*\b|\b[A-Z]{2,4}-\d{3}-\d{3,}\b/g],
-  ["ID", /\b(?:MRN|SSN|ID|No\.|number|#)(?![A-Za-z])\s{0,3}:?\s{0,3}(?<v>[A-Z0-9][A-Z0-9-]{3,})\b/g],
+  // after a label: letters in either case with at least one digit ("AB-1234-xy" left "xy" visible; round-5 audit)
+  ["ID", /\b(?:MRN|SSN|ID|No\.|number|#)(?![A-Za-z])\s{0,3}:?\s{0,3}(?<v>(?=[A-Za-z-]*\d)[A-Za-z0-9][A-Za-z0-9-]{3,})\b/g],
   ["ID", new RegExp(LABEL_SEP(ID_WORDS) + "[A-Za-z0-9][\\w.@-]*[A-Za-z0-9]" + ")", "gi")],
   ["ID", new RegExp(LABEL(ID_WORDS) + "(?=[\\w.@-]*\\d)[A-Za-z0-9][\\w.@-]{2,}[A-Za-z0-9]" + ")", "gi")], // no separator: needs a digit
   ["ADDRESS", /\b\d{1,5}\s+(?:[A-Z][a-z]+\s){1,3}(?:Ave|Avenue|St|Street|Rd|Road|Blvd|Lane|Ln|Dr|Drive|Way|Court|Ct)\b\.?(?:,\s*[A-Z][a-z]+(?:\s[A-Z][a-z]+)*)?(?:,\s*[A-Z]{2}\s+\d{5})?(?:,?\s+[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b)?/g], // + UK postcode
@@ -487,6 +488,8 @@ const NONE_SAYS_NO = new Set(["none", "n/a", "nothing", "no", "not", "nor"]);
 function noneLine(l) {
   const w = l.toLowerCase().replace(/[.,;:!?()"“”]/g, " ").split(/\s+/).filter(Boolean);
   // ... and must say no: "The name is An" is made of list words too, but names someone (round-4 audit F049)
+  // a bare "No." could be a refusal as well as "no names": only "None"/"Nothing"/"N/A" stand alone (round-5 audit)
+  if (w.length === 1 && w[0] === "no") return false;
   return w.length > 0 && w.length <= 16 && NONE_START.has(w[0]) && w.every((x) => NONE_WORDS.has(x)) && w.some((x) => NONE_SAYS_NO.has(x));
 }
 const answerLines = (raw) => String(raw || "").split("\n")
@@ -627,6 +630,7 @@ export function customSpans(text, groups) {
 // `prior`: the `assign` of an earlier mask() in the same conversation. Values keep the placeholder they had, and new
 // values get the next free number, so "[PERSON_2]" means the same person in every message (it once moved to another).
 const foldKey = (k) => k.toLowerCase().replace(/\s+/g, " ");
+const FOLD_TYPES = new Set(["PERSON", "ORG", "ADDRESS", "EMAIL"]);
 export function mask(text, spans, prior = null) {
   // One name part, two people ("Grace" when the text names Grace Liu and Grace Chen, from two lists, or a list and
   // Gemini Nano): putting back either full name could name the wrong person, so the part gets its own placeholder
@@ -673,7 +677,8 @@ export function mask(text, spans, prior = null) {
     let ph = phOfValue.get(key);
     // the same value in another case ("sarah lin", "SARAH LIN" after "Sarah Lin") is the same person: same placeholder
     // (Mac recording 11-25: a reply typed in lowercase got a new one)
-    if (!ph && !s.label) {
+    // only for names and addresses: two passwords, keys or IDs that differ by case are two values (round-5 audit)
+    if (!ph && !s.label && FOLD_TYPES.has(s.type)) {
       const fk = foldKey(key);
       for (const [k, v] of phOfValue) if (foldKey(k) === fk) { ph = v; phOfValue.set(key, v); break; }
     }
@@ -757,11 +762,13 @@ export function suggestions(masked) {
   const out = new Set();
   const words = [...masked.matchAll(new RegExp(`${WL}${CAP}${WR}`, "g"))];
   // ALL-CAPS words are headings ("ADDRESSEE ONLY"), not names
-  const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w) && !COMMON_WORDS.has(w) && !LANGUAGE_WORDS.has(w) && !/^[A-Z][A-Z'’-]+$/.test(w);
+  const nameLike = (w) => !NOT_NAME.has(w) && !COMMON_CAPS.has(w) && !COMMON_WORDS.has(w) && !/^[A-Z][A-Z'’-]+$/.test(w);
   for (let k = 0; k + 1 < words.length; k++) {
     const a = words[k], b = words[k + 1];
     const gap = masked.slice(a.index + a[0].length, b.index);
     if (!/^[ \t]+$/.test(gap)) continue; // must be separated by spaces only
+    // "Traditional Chinese" is a language, "Daniel French" a person: skip only when both words are language words
+    if (LANGUAGE_WORDS.has(a[0]) && LANGUAGE_WORDS.has(b[0])) continue;
     if (nameLike(a[0]) && nameLike(b[0]) && !COMMON_CAPS.has(`${a[0]} ${b[0]}`)) out.add(`${a[0]} ${b[0]}`);
   }
   return [...out];

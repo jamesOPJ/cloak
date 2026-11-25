@@ -374,3 +374,17 @@ test("languages and nationalities do not look like names; the AI use record and 
   assert.match(html, /<html lang="en" translate="no">/);
   assert.match(html, /<meta name="google" content="notranslate">/);
 });
+// Round-5 audit: only names and addresses (and emails) are the same thing in another case; passwords, keys and IDs
+// differ by case and must keep their own placeholders and come back exactly.
+test("round 5: case folding only for names, a lone No. is not NONE, language pairs only, IDs with lowercase", () => {
+  const t = "Old password: Winter2026! New password: WINTER2026! Ask Sarah Lin and sarah lin.";
+  const m = R.mask(t, [...R.ruleSpans(t), ...R.groundSpans(t, R.parseNameList("PERSON: Sarah Lin\nPERSON: sarah lin")).ok]);
+  assert.equal(m.masked, "Old password: [SECRET_1] New password: [SECRET_2] Ask [PERSON_1] and [PERSON_1].");
+  assert.equal(R.unmask("[SECRET_1] then [SECRET_2]", m.map), "Winter2026! then WINTER2026!");
+  assert.equal(R.unreadableNameAnswer("No.", "Ask Kevin about it."), true, "a bare No. is not 'no names'");
+  assert.equal(R.unreadableNameAnswer("No names.", "Ask Kevin about it."), false);
+  assert.ok(R.suggestions("Copy Daniel French on it.").includes("Daniel French"), "a surname that is a language is still a name");
+  assert.deepEqual(R.suggestions("Translate it into Traditional Chinese."), []);
+  const ids = R.ruleSpans("Ticket ID: AB-1234-xy and ID: ab-1234-XY, but ID: about the case.").map((s) => s.text);
+  assert.ok(ids.includes("AB-1234-xy") && ids.includes("ab-1234-XY") && !ids.some((x) => /about/.test(x)), JSON.stringify(ids));
+});

@@ -40,5 +40,7 @@ export async function loadChat(id) {
   const r = await tx("readonly", (s) => s.get(id));
   return r ? { ...r, data: unpack(r.data) } : null;
 }
+/** Is this chat still saved? (it may have been deleted in another tab) */
+export async function hasChat(id) { return (await tx("readonly", (s) => s.getKey(id))) !== undefined; }
 export const deleteChat = (id) => tx("readwrite", (s) => s.delete(id));
 export const deleteAll = () => tx("readwrite", (s) => s.clear());

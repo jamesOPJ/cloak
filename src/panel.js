@@ -133,7 +133,7 @@ function renderChat() {
   $("intro").hidden = chat;
   $("result").hidden = !chat;
   for (const id of ["revise", "revisebtn", "newchat", "revisenote"]) $(id).hidden = !chat;
-  for (const id of ["ask", "filepick", "filehint", "asknote"]) $(id).hidden = chat;
+  for (const id of ["ask", "filehint", "asknote"]) $(id).hidden = chat; // the file button stays: during a chat a file goes into the reply
   $("firstbox").hidden = chat || !has;
   if (chat || !has) $("cmpwrap").hidden = true;
   $("textpreview").hidden = !$("cmpwrap").hidden; // the table takes the preview's place, inside the same box
@@ -1154,46 +1154,83 @@ function sentAsIs(masked) {
     ...visibleClues().filter((t) => occursIn(masked, t)), ...[...S.revealed].filter((t) => occursIn(masked, t))];
 }
 
-function addAnswer(r) {
-  const c = S.conv;
+function addAnswer(r, c = S.conv) {
+  if (!c) return;
   const prevAi = [...c.turns].reverse().find((t) => t.role === "model");
   // every placeholder used so far in this conversation can be restored, also one no longer in the text
   c.allMap = new Map([...(c.allMap || []), ...(r.sent?.map || S.map)]);
   c.turns.push({ role: "model", at: Date.now(), raw: r.text, map: new Map(c.allMap), noRestore: new Set(r.sent?.noRestore || S.noRestore), ms: r.ms, source: r.source,
     base: prevAi ? unmask(prevAi.raw, prevAi.map, prevAi.noRestore) : c.original, baseName: prevAi ? "the previous answer" : "your text" });
-  $("result").hidden = false;
-  renderThread();
-  // you are at the reply box or at step 3: bring the new answer's first line into view
-  requestAnimationFrame(() => $("thread").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" }));
-  persistChat();
+  if (c === S.conv) {
+    $("result").hidden = false;
+    renderThread();
+    // you are at the reply box: bring the new answer's first line into view
+    requestAnimationFrame(() => $("thread").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+  persistChat(c);
+}
+// What a chat is saved with: the state when its message was SENT. Text typed or choices made while waiting for the
+// answer are not part of it (round-5 audit).
+function snapshot(c) {
+  c._snap = { original: S.text, user: [...S.user], revealed: new Set(S.revealed), topicsKept: new Set(S.topicsKept), checked: new Map(S.checked),
+    names: [S.text, ...histParts()].filter((p) => nameCache.has(p)).map((p) => [p, nameCache.get(p)]) };
+}
+// Saving and deleting are decided across tabs: the switch and "Delete all" live in their own keys (another tab's
+// settings can't overwrite them), and a chat deleted anywhere is never written back (round-5 audit: a second tab
+// still showing it saved it again, real values included, on its next answer).
+const shared = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const savingOn = () => { const v = shared("cloak.history"); return v ? v === "on" : prefs.history !== false; };
+const purgedAt = () => Number(shared("cloak.purgedAt") || 0);
+const signalChats = () => { try { localStorage.setItem("cloak.chatsAt", String(Date.now())); } catch { /* private window */ } };
+addEventListener("storage", (e) => { if (["cloak.chatsAt", "cloak.history", "cloak.purgedAt"].includes(e.key)) renderChats(); });
+// Switching chats while Cloud Gemini answers would lose the answer: wait for it.
+function waitFirst() {
+  if (!S.asking) return false;
+  const t = "Cloud Gemini is still answering. Wait for the answer first, or it would be lost.";
+  chatsNote(t);
+  if (chatting()) $("revisenote").textContent = t; else $("asknote").textContent = t;
+  return true;
 }
 
 // ---------- chats: saved only on this computer, opened again with everything restored ----------
 // What is saved: the conversation as sent and received, the real values behind its placeholders (so answers can be
 // restored), your text, and the checks' results for it (so opening a chat needs no new on-device run and every value
 // keeps its placeholder). Nothing of it is ever sent.
-async function persistChat() {
-  const c = S.conv;
-  if (!c || prefs.history === false) return;
+async function persistChat(c = S.conv) {
+  if (!c || c.deleted || !savingOn()) return;
+  if ((c.turns[0]?.at || 0) < purgedAt()) { // "Delete all chats" came after this chat began
+    c.deleted = true; chatsNote("All chats were deleted, so Cloak does not save this one again."); renderChats(); return;
+  }
+  if (c.savedOnce) {
+    let still = true;
+    try { still = await H.hasChat(c.id); } catch { /* unknown: keep saving */ }
+    if (!still) { c.deleted = true; chatsNote("This chat was deleted, so Cloak does not save it again."); renderChats(); return; }
+  }
   c.id ||= crypto.randomUUID();
-  const names = [S.text, ...histParts()].filter((p) => nameCache.has(p)).map((p) => [p, nameCache.get(p)]);
+  const snap = c._snap || { original: S.text, user: S.user, revealed: S.revealed, topicsKept: S.topicsKept, checked: S.checked,
+    names: [S.text, ...histParts()].filter((p) => nameCache.has(p)).map((p) => [p, nameCache.get(p)]) };
   const lines = String(c.masked || "").split("\n").map((l) => l.trim()).filter(Boolean);
   const words = (l) => l.replace(/\[[A-Z]+_\d+\]/g, " ").split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w)).length;
   const first = lines.find((l) => words(l) >= 3) || lines[0] || "Chat"; // placeholders only, no real names
   try {
     await H.saveChat({ id: c.id, title: first.slice(0, 90), updated: Date.now(),
-      data: { v: 1, conv: c, original: S.text, user: S.user, revealed: S.revealed, topicsKept: S.topicsKept, checked: S.checked, names } });
-    S.chatId = c.id;
+      data: { v: 1, conv: { ...c, _snap: undefined, savedOnce: true }, ...snap } });
+    c.savedOnce = true;
+    if (c === S.conv) S.chatId = c.id;
+    signalChats();
     chatsNote("");
   } catch (e) { chatsNote(`This chat could not be saved on this computer: ${e?.message || e}`); }
   renderChats();
 }
 async function openChat(id) {
-  if (S.asking || S.instrBusy) return;
+  if (waitFirst() || S.instrBusy) return;
   let rec = null;
   try { rec = await H.loadChat(id); } catch { /* reported below */ }
   if (!rec) { chatsNote("This chat could not be opened."); renderChats(); return; }
   const d = rec.data;
+  if (!d || d.v !== 1 || !d.conv || !Array.isArray(d.conv.turns) || typeof d.original !== "string") {
+    chatsNote("This chat could not be opened: its saved form is not one Cloak can read."); return;
+  }
   clearFileNote();
   for (const [p, e] of d.names || []) nameCache.set(p, e);
   S.user = d.user || [];
@@ -1201,8 +1238,9 @@ async function openChat(id) {
   S.topicsKept = d.topicsKept || new Set();
   S.checked = d.checked || new Map();
   Object.assign(S, { clues: [], clueState: "idle", clueFor: null, sugAck: null, replyAck: null, instrFailAck: null });
-  S.conv = d.conv;
+  S.conv = Object.assign(d.conv, { id, savedOnce: true }); // it came from the saved list: if deleted anywhere, it is not saved back
   S.chatId = id;
+  $("asknote").textContent = ""; $("revisenote").textContent = "";
   $("task").value = "";
   $("revise").value = "";
   setText(d.original); // every check comes from the saved results: no new on-device run, same placeholders
@@ -1213,7 +1251,10 @@ async function openChat(id) {
   requestAnimationFrame(() => $("thread").lastElementChild?.scrollIntoView({ block: "end" }));
 }
 function newChat() {
+  if (waitFirst()) return;
   clearFileNote();
+  Object.assign(S, { sugAck: null, replyAck: null, instrFailAck: null, changedNote: false }); // nothing carries over
+  $("revise").value = ""; $("revisenote").textContent = ""; $("asknote").textContent = "";
   S.conv = null;
   S.chatId = null;
   S.textOpen = true;
@@ -1222,7 +1263,8 @@ function newChat() {
   $("text").focus();
 }
 async function removeChat(id) {
-  try { await H.deleteChat(id); } catch (e) { chatsNote(`Could not delete it: ${e?.message || e}`); }
+  if (id === S.chatId && waitFirst()) return;
+  try { await H.deleteChat(id); signalChats(); } catch (e) { chatsNote(`Could not delete it: ${e?.message || e}`); }
   if (id === S.chatId) newChat(); else renderChats();
 }
 const chatsNote = (t) => { $("chatsnote").textContent = t; };
@@ -1241,9 +1283,9 @@ async function renderChats() {
           b.dataset.armed = "1"; b.textContent = "Delete?"; b.classList.add("armed");
           setTimeout(() => { delete b.dataset.armed; b.textContent = "×"; b.classList.remove("armed"); }, 3000);
         } }, "×")))
-    : [el("p", { class: "fine" }, prefs.history === false ? "Saving chats is off." : "No chats yet. A chat is saved here, on this computer, after its first answer.")]));
+    : [el("p", { class: "fine" }, !savingOn() ? "Saving chats is off." : "No chats yet. A chat is saved here, on this computer, after its first answer.")]));
   $("chatsclear").disabled = !chats.length;
-  $("chatsave").checked = prefs.history !== false;
+  $("chatsave").checked = savingOn();
 }
 function setChatsOpen(open, remember = true) {
   if (remember) { prefs.chatsOpen = open; savePrefs(); } // only the user's own choice is remembered, not the default
@@ -1252,10 +1294,18 @@ function setChatsOpen(open, remember = true) {
   placeSide();
 }
 {
-  setChatsOpen(prefs.chatsOpen ?? !matchMedia("(max-width: 1100px)").matches, false);
+  // On a narrow window the list lies over the conversation: it starts closed there and closes when the window
+  // becomes narrow (round-5 audit: it covered the answer). On a wide window, the user's own choice is kept.
+  const narrow = matchMedia("(max-width: 1100px)");
+  setChatsOpen(narrow.matches ? false : prefs.chatsOpen ?? true, false);
+  narrow.addEventListener("change", (e) => { if (e.matches) setChatsOpen(false, false); });
   $("chatsbtn").addEventListener("click", () => setChatsOpen(!document.body.classList.contains("chatsopen")));
   $("chatsnew").addEventListener("click", () => { newChat(); if (matchMedia("(max-width: 1100px)").matches) setChatsOpen(false, false); });
-  $("chatsave").addEventListener("change", (e) => { prefs.history = e.target.checked; savePrefs(); renderChats(); });
+  $("chatsave").addEventListener("change", (e) => {
+    prefs.history = e.target.checked; savePrefs();
+    try { localStorage.setItem("cloak.history", e.target.checked ? "on" : "off"); } catch { /* private window */ }
+    renderChats();
+  });
   let armed = null;
   $("chatsclear").addEventListener("click", async () => {
     if (!armed) { // a second click within 4 s deletes everything
@@ -1265,7 +1315,9 @@ function setChatsOpen(open, remember = true) {
     }
     clearTimeout(armed); armed = null;
     $("chatsclear").textContent = "Delete all chats";
-    try { await H.deleteAll(); } catch (e) { chatsNote(`Could not delete them: ${e?.message || e}`); }
+    if (waitFirst()) return;
+    try { localStorage.setItem("cloak.purgedAt", String(Date.now())); } catch { /* private window */ }
+    try { await H.deleteAll(); signalChats(); } catch (e) { chatsNote(`Could not delete them: ${e?.message || e}`); }
     if (S.chatId) newChat(); else renderChats();
   });
   renderChats();
@@ -1275,13 +1327,19 @@ function waitingText() {
   const head = S.cloudTry ? `Google did not answer; Cloak is trying again (${S.cloudTry})…` : "Cloud Gemini is answering…";
   if (s < 5) return head;
   if (s < 20) return `${head} ${s} s`;
-  return `${head} ${s} s · Google is slower than usual. Cloak sends it again on its own after ${Math.round(AI.CLOUD_TIMEOUT_MS / 1000)} s.`;
+  const [n, of] = String(S.cloudTry || "1 of 2").split(" of ").map(Number);
+  const wait = Math.round(AI.CLOUD_TIMEOUT_MS / 1000);
+  return `${head} ${s} s · Google is slower than usual. ` +
+    (n < of ? `Cloak sends it again on its own after ${wait} s.` : `This is the last try: Cloak stops waiting after ${wait} s.`);
 }
 function failNote(where, e) {
   const raw = String(e?.message || e);
   // what Google said, without the long request address in front of it
   const said = raw.replace(/^.*?generateContent:\s*/, "").replace(/^\[\d{3}[^\]]*\]\s*/, "").replace(/\s*\(AI\/[^)]*\)\.?\s*$/, "").trim();
-  where.textContent = e?.busy
+  const timedOut = /timeout has expired|timed out/i.test(raw);
+  where.textContent = e?.busy && timedOut
+    ? `Google did not answer within ${Math.round(AI.CLOUD_TIMEOUT_MS / 1000)} s (Cloak tried ${e.attempts || 1} times). Your text and conversation are still here: press again in a minute.`
+    : e?.busy
     ? `Cloud Gemini is busy right now (Google: “${said.slice(0, 160)}”). Cloak tried ${e.attempts || 1} times. Your text and conversation are still here: press again in a minute.`
     : `Cloud request failed: ${said.slice(0, 200) || e?.code || "unknown error"}`;
   where.title = raw; // the full error, on hover
@@ -1304,15 +1362,18 @@ async function ask() {
   S.conv = { key: S.text + SEP + S.task, original: S.text, masked, assign: new Map(S.assign), allMap: new Map(S.map), checks: checksForRecord(),
     asIs: new Set(sentAsIs(`${task}\n${masked}`)), unchecked: S.instrOk.has(S.task) ? 1 : 0,
     turns: [{ role: "user", kind: "first", at: Date.now(), task, text: masked, content: task ? `${task}\n\n---\n${masked}` : masked }] };
+  const conv = S.conv;
+  snapshot(conv);
   $("result").hidden = false;
   clearFileNote();
   render(); // chat layout: the box below becomes the reply box
   try {
-    addAnswer(await sendConversation());
+    addAnswer(await sendConversation(), conv);
     $("asknote").textContent = "";
   } catch (e) {
-    S.conv.turns.pop();
-    if (!S.conv.turns.length) { S.conv = null; $("result").hidden = true; }
+    conv.turns.pop();
+    if (S.conv !== conv) return;
+    if (!conv.turns.length) { S.conv = null; $("result").hidden = true; }
     renderThread();
     render(); // back to the first message, with what was written still there
     failNote($("asknote"), e);
@@ -1327,13 +1388,19 @@ async function reply(kind, masked, original) {
   for (const t of sentAsIs(masked)) c.asIs.add(t);
   if (S.instrOk.has(original)) c.unchecked = (c.unchecked || 0) + 1;
   c.assign = new Map(S.assign); // the numbers this message was sent with stay fixed for the rest of the conversation
+  snapshot(c);
   if (kind === "follow") { $("revise").value = ""; onInputChange("revise"); } // the message is now part of the conversation
   $("revisenote").textContent = "";
   try {
-    addAnswer(await sendConversation());
+    addAnswer(await sendConversation(), c);
   } catch (e) {
     c.turns.pop();
-    if (kind === "follow") { $("revise").value = original; onInputChange("revise"); }
+    if (c !== S.conv) return; // another chat is open now: nothing of this one goes into its box
+    if (kind === "follow") { // the message comes back; anything typed while waiting stays below it
+      const now = $("revise").value;
+      $("revise").value = now.trim() ? appendText(original, now) : original;
+      onInputChange("revise");
+    }
     renderThread();
     failNote($("revisenote"), e);
   }
@@ -1790,14 +1857,14 @@ function fileProgress(p) {
   F.p = p;
   renderReading();
 }
-function fileSummary(file, r) {
-  const n = r.text.length.toLocaleString("en-US");
+function fileSummary(file, r, intoReply = false) {
+  const n = r.text.length.toLocaleString("en-US"), to = intoReply ? " to your reply" : "";
   let m;
   if (!r.text) m = `No text found in ${file.name}.`;
-  else if (r.kind === "picture") m = `Added ${n} characters read from ${file.name} by on-device AI in ${secs(r.ms)}.`;
-  else m = `Added ${n} characters from ${file.name} (${pages(r.pages)}).`;
+  else if (r.kind === "picture") m = `Added ${n} characters${to} read from ${file.name} by on-device AI in ${secs(r.ms)}.`;
+  else m = `Added ${n} characters${to} from ${file.name} (${pages(r.pages)}).`;
   if (r.scannedPages && r.kind === "pdf") m += ` ${plural(r.scannedPages, "page was a picture", "pages were pictures")}, read by on-device AI.`;
-  if (r.scannedPages && r.text) m += " Compare the text read from pictures with your file: it can misread or skip words. Click a sentence below to fix it.";
+  if (r.scannedPages && r.text) m += ` Compare the text read from pictures with your file: it can misread or skip words. ${intoReply ? "Fix it in the reply box before sending." : "Click a sentence below to fix it."}`;
   if (r.skippedPages.length) m += ` Not read: ${pages(r.skippedPages.length)} (${r.skippedPages.length > 3 ? `${r.skippedPages[0]}–${r.skippedPages.at(-1)}` : r.skippedPages.join(", ")}); Cloak reads up to 20 picture pages and 300 pages per file.`;
   if (r.stopped) m += " Stopped: kept what was read so far.";
   return { m, note: !!(r.scannedPages || r.skippedPages.length || r.stopped || !r.text) };
@@ -1829,7 +1896,11 @@ async function readFiles(list) {
         // a quick PDF still shows the card for a moment, so the user sees what happened
         const shown = performance.now() - F.t0;
         if (shown < 900) await new Promise((res) => setTimeout(res, 900 - shown));
-        if (r.text) {
+        const intoReply = chatting();
+        if (r.text && intoReply) { // round-5 audit: replacing the first message ended the chat
+          $("revise").value = appendText($("revise").value, r.text);
+          onInputChange("revise");
+        } else if (r.text) {
           const cur = $("text").value.replace(/\s+$/, "");
           freshFrom ??= cur ? cur.length + 2 : 0;
           F.freshFrom = freshFrom;
@@ -1837,7 +1908,7 @@ async function readFiles(list) {
           S.textOpen = false;
           setText(appendText($("text").value, r.text));
         }
-        const sum = fileSummary(file, r);
+        const sum = fileSummary(file, r, intoReply);
         said.push(sum.m); note ||= sum.note;
       } catch (e) {
         if (!(e instanceof FileReadError)) console.error(e);
@@ -1898,7 +1969,7 @@ addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.files || [])].filter((f) => fileKind(f.name, f.type));
   if (!files.length || $("app").hidden) return;
   const t = e.target;
-  if (t !== $("text") && t?.closest?.("input, textarea, select, [contenteditable]")) return;
+  if (t !== $("text") && t !== $("revise") && t?.closest?.("input, textarea, select, [contenteditable]")) return;
   e.preventDefault();
   readFiles(files);
 });
@@ -2173,15 +2244,23 @@ async function takeIncoming() {
   await chrome.storage.session.remove("incoming");
   if (!S.text.trim() && !S.conv) { useIncoming("replace", got); return; }
   incoming = got;
+  const chat = chatting();
+  $("increplace").textContent = chat ? "New chat with it" : "Replace your text";
+  $("incadd").textContent = chat ? "Add to your reply" : "Add below";
   $("incominginfo").textContent = `Text from ${got.from || "another page"} (${got.text.length.toLocaleString("en-US")} characters). ` +
     `Your current text${S.conv ? " and conversation stay" : " stays"} until you choose.`;
   $("incoming").hidden = false;
   $("incoming").scrollIntoView({ block: "nearest" });
 }
 function useIncoming(how, got = incoming) {
+  if (how === "replace" && chatting() && waitFirst()) return; // the bar stays until the answer is in
   $("incoming").hidden = true;
   incoming = null;
   if (!got || how === "ignore") return;
+  if (chatting()) { // round-5 audit: "Add below" changed the first message and ended the chat
+    if (how === "add") { $("revise").value = appendText($("revise").value, got.text); onInputChange("revise"); $("revise").focus(); return; }
+    newChat();
+  }
   setText(how === "add" ? appendText(S.text, got.text) : got.text);
 }
 $("increplace").addEventListener("click", () => useIncoming("replace"));
