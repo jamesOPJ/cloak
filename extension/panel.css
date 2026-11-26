@@ -604,7 +604,12 @@ body.chatting .composer { position: sticky; bottom: 0; border-top: 1px solid var
 .composer #text[hidden], .composer #revise[hidden] { display: none; }
 .composerbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; }
 .composerbar #ask, .composerbar #revisebtn { margin-left: auto; min-width: 140px; min-height: 40px; }
-.composerbar #newchat { order: -1; }
+/* New chat sits next to ☰, like in other AI chats; with the Chats list open, its own "+ New chat" is used */
+.newchatbtn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; }
+body.chatsopen .newchatbtn { display: none; }
+/* a narrow window: the status moves to its own line instead of running off the right edge */
+.top { flex-wrap: wrap; row-gap: 6px; }
+.topright { margin-left: auto; }
 #firstbox .outtext { max-height: 30vh; overflow: auto; }
 .outtools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .checksdetails { margin-top: 10px; }

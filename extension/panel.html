@@ -10,7 +10,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><button id="chatsbtn" class="iconbtn chatsbtn" aria-controls="chats" aria-expanded="false" title="Your chats (saved only on this computer)" aria-label="Show or hide your chats">☰</button><img src="icons/icon32.png" alt="" width="22" height="22"><span>Cloak</span></div>
+  <div class="brand"><button id="chatsbtn" class="iconbtn chatsbtn" aria-controls="chats" aria-expanded="false" title="Your chats (saved only on this computer)" aria-label="Show or hide your chats">☰</button><button id="newchat" class="iconbtn newchatbtn" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6"/><path d="M17.6 2.6a2 2 0 0 1 2.8 2.8L12 13.8 8 15l1.2-4z"/></svg></button><img src="icons/icon32.png" alt="" width="22" height="22"><span>Cloak</span></div>
   <div class="topright">
     <a id="helplink" class="helplink" href="guide.html" target="_blank" rel="noopener">How to use Cloak</a>
     <div id="device" class="pill" role="status" aria-live="polite"><i class="dot"></i><span>Checking on-device AI…</span></div>
@@ -180,7 +180,6 @@
       <label class="filebtn" id="filepick">Open a PDF or picture<input type="file" id="file" multiple hidden
         accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"></label>
       <span class="fine" id="filehint">PDF or picture · read on this computer, never sent</span>
-      <button id="newchat" class="ghost small" hidden>New chat</button>
       <button id="ask" class="primary" disabled>Send</button>
       <button id="revisebtn" class="primary" disabled hidden>Send</button>
     </div>

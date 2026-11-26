@@ -12,7 +12,7 @@ It works like any AI chat, with one difference: before anything is sent, you see
 2. **Look at “What the cloud will see”** under the box: your message with names and numbers replaced by labels.
    **Hidden items** on the right lists everything that was hidden.
 3. **Send.** The answer comes back with the real values put back on your computer.
-4. **Keep chatting** in the same box. **New chat** starts over, and **Chats** (☰, top left) keeps your chats on this
+4. **Keep chatting** in the same box. **New chat** (top left) starts over, and **Chats** (☰) keeps your chats on this
    computer so you can open one again.
 
 ---

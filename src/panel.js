@@ -132,7 +132,7 @@ function renderChat() {
   document.body.classList.toggle("chatting", chat);
   $("intro").hidden = chat;
   $("result").hidden = !chat;
-  for (const id of ["revise", "revisebtn", "newchat", "revisenote"]) $(id).hidden = !chat;
+  for (const id of ["revise", "revisebtn", "revisenote"]) $(id).hidden = !chat;
   for (const id of ["ask", "filehint", "asknote"]) $(id).hidden = chat; // the file button stays: during a chat a file goes into the reply
   $("firstbox").hidden = chat || !has;
   if (chat || !has) $("cmpwrap").hidden = true;
