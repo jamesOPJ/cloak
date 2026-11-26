@@ -21,7 +21,7 @@ the employer, client, court or journal that asks how AI was used.
 **Demo video (2:44, recorded on a MacBook with the real Gemini Nano):** https://youtu.be/LtFT3WnTtVI · **How to use it, step by step:** [docs/GUIDE.md](docs/GUIDE.md)
 (also inside Cloak: **How to use Cloak**, top right)
 
-![One box like any AI chat: your message, exactly what the cloud will see under it, your chats on the left and the Hidden items panel on the right](docs/chat.png)
+![One box like any AI chat: your message, exactly what the cloud will see under it, your chats in a drawer behind ☰ (rename, pin, open in a new tab) and the Hidden items panel on the right](docs/chat.png)
 
 | The answer, restored on your computer | A scanned PDF read by Gemini Nano, then hidden |
 |---|---|

@@ -168,12 +168,15 @@ name shows up in Hidden items while you write, and the **Send** button says when
 
 ## Your chats
 
-**☰** (top left) shows or hides **Chats**, like in any AI chat.
+**☰** (top left) opens **Chats** from the left, like in any AI chat; **✕**, **Esc** or a click outside closes it.
+Each chat has four buttons under its title: **✎** rename, **📌** pin, **↗** open in a new tab, **×** delete.
 
 - A chat is saved after its first answer, and again after every answer, **only in Chrome on this computer**. It is
   never sent anywhere. Its title is the first line of what was sent, so it shows placeholders, not names.
 - **Click a chat** to open it again: the answers with the real values, the same labels for the same people (a reply
   that names Sarah Lin again still sends `[PERSON_2]`), the reply box, and **Show how you used AI**.
+- **✎ Rename**: type a name and press Enter (Esc cancels; an empty name goes back to the first line as sent). The name
+  is kept only on this computer, like the chat. **📌 Pin** keeps a chat at the top of the list, under *Pinned*.
 - **Several chats at once**: **↗** next to a chat opens it in a new tab, and **↗ New tab** starts a new chat in
   another tab, so you can keep several chats open side by side (⌘/Ctrl+click on a chat or on **+ New chat** does the
   same). Each tab is its own conversation; the list, deleting and the save switch are shared by all Cloak tabs.

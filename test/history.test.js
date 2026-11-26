@@ -32,3 +32,21 @@ test("a cloud request that timed out is sent again; other errors are not", async
   await assert.rejects(withRetry(async () => { m++; throw new Error("[400] bad request"); }, null, [1, 1]));
   assert.equal(m, 1);
 });
+
+// Mac test 11-26: chats can be renamed and pinned; saving the next answer must keep both.
+import { merged, renamed, sortChats } from "../src/history.js";
+test("a chat's own name and pin survive the next save; an empty name goes back to the first line", () => {
+  const first = merged(undefined, { id: "a", title: "Rewrite: [PERSON_1] needs", updated: 1 }, "d1");
+  assert.equal(first.title, "Rewrite: [PERSON_1] needs"); assert.equal(first.named, false); assert.equal(first.pinned, false);
+  const named = { ...renamed(first, "  Board   update  "), pinned: true };
+  assert.equal(named.title, "Board update"); assert.equal(named.named, true);
+  const next = merged(named, { id: "a", title: "Rewrite: [PERSON_1] needs", updated: 2 }, "d2");
+  assert.equal(next.title, "Board update"); assert.equal(next.pinned, true); assert.equal(next.data, "d2"); assert.equal(next.updated, 2);
+  const cleared = renamed(next, "   ");
+  assert.equal(cleared.title, "Rewrite: [PERSON_1] needs"); assert.equal(cleared.named, false);
+  assert.equal(renamed(first, "x".repeat(200)).title.length, 90);
+});
+test("pinned chats come first, then the newest", () => {
+  const order = sortChats([{ id: "old", updated: 1 }, { id: "new", updated: 5 }, { id: "pin-old", updated: 0, pinned: true }, { id: "pin-new", updated: 3, pinned: true }]);
+  assert.deepEqual(order.map((c) => c.id), ["pin-new", "pin-old", "new", "old"]);
+});

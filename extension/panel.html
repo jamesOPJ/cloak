@@ -34,8 +34,9 @@
 <div id="app" hidden inert>
 
 <!-- your chats, saved only on this computer: open one again, with its answers and its AI use record -->
+<div id="chatsback" class="chatsback" hidden></div>
 <aside id="chats" class="chats" aria-label="Your chats">
-  <div class="chatshead"><b>Chats</b><span class="chatsheadbtns"><button id="chatsnew" class="ghost small">+ New chat</button><button id="chatstab" class="ghost small" title="Start a new chat in another Cloak tab; this one stays as it is">↗ New tab</button></span></div>
+  <div class="chatshead"><b>Chats</b><button id="chatsclose" class="iconbtn" title="Close (Esc)" aria-label="Close your chats">✕</button><span class="chatsheadbtns"><button id="chatsnew" class="ghost small">+ New chat</button><button id="chatstab" class="ghost small" title="Start a new chat in another Cloak tab; this one stays as it is">↗ New tab</button></span></div>
   <div id="chatlist" class="chatlist"></div>
   <p id="chatsnote" class="fine warn" role="status"></p>
   <div class="chatsfoot">

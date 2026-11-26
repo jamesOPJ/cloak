@@ -606,7 +606,6 @@ body.chatting .composer { position: sticky; bottom: 0; border-top: 1px solid var
 .composerbar #ask, .composerbar #revisebtn { margin-left: auto; min-width: 140px; min-height: 40px; }
 /* New chat sits next to ☰, like in other AI chats; with the Chats list open, its own "+ New chat" is used */
 .newchatbtn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; }
-body.chatsopen .newchatbtn { display: none; }
 /* a narrow window: the status moves to its own line instead of running off the right edge */
 .top { flex-wrap: wrap; row-gap: 6px; }
 .topright { margin-left: auto; }
@@ -633,24 +632,39 @@ body.chatsopen .newchatbtn { display: none; }
 /* ---------- Chats: saved only on this computer, on the left, folds away like in any AI chat ---------- */
 .brand { gap: 8px; }
 .chatsbtn { width: 32px; height: 32px; font-size: 17px; line-height: 1; }
+/* a drawer that slides out from the left over the page (☰ or Esc / a click outside closes it), so the conversation
+   keeps the whole width and the list has room for its buttons */
 .chats { display: none; }
-body.chatsopen .chats { display: flex; flex-direction: column; position: fixed; z-index: 6; top: 58px; bottom: 12px; width: 240px;
-  left: max(28px, calc((100vw - 1640px) / 2 + 28px)); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
-@media (min-width: 1101px) { body.chatsopen main, body.chatsopen footer { margin-left: 256px; } }
-@media (max-width: 1100px) { body.chatsopen .chats { z-index: 40; box-shadow: 0 14px 44px rgba(0, 0, 0, .28); } }
+body.chatsopen .chats { display: flex; flex-direction: column; position: fixed; z-index: 50; top: 0; bottom: 0; left: 0; width: min(340px, 88vw);
+  background: var(--card); border-right: 1px solid var(--line); padding: 14px 12px 12px; box-shadow: 0 0 44px rgba(0, 0, 0, .25);
+  animation: drawerin .16s ease-out; }
+@keyframes drawerin { from { transform: translateX(-24px); opacity: .4; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { body.chatsopen .chats { animation: none; } }
+.chatsback { position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, .28); }
+.chatsbtn.alert { position: relative; }
+.chatsbtn.alert::after { content: ""; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
 .chatshead { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .chatlist { flex: 1 1 auto; overflow-y: auto; margin: 8px 0 4px; min-height: 0; }
 .chatlist > .fine { margin: 6px 4px; }
-.chatitem { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+/* a chat row: the title across the whole row, the date and the four buttons (rename, pin, new tab, delete) under it */
+.chatitem { position: relative; border-radius: 8px; }
 .chatitem.on { background: var(--bg); box-shadow: inset 3px 0 0 var(--navy); }
-.chatopen { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 7px 8px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; border-radius: 8px; color: var(--ink); }
-.chatopen:hover { background: var(--bg); }
+.chatitem:hover { background: var(--bg); }
+.chatopen { width: 100%; min-width: 0; text-align: left; background: none; border: 0; padding: 7px 8px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; border-radius: 8px; color: var(--ink); }
+.chatacts { position: absolute; right: 4px; bottom: 4px; display: flex; gap: 2px; border-radius: 6px; background: var(--card); }
+.chatitem.on .chatacts, .chatitem:hover .chatacts { background: var(--bg); }
+.chatacts .iconbtn { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; font-size: 13px; }
+.chatpin.on { color: var(--navy); border-color: var(--navy); }
+.chatpin.on svg path:nth-child(2) { fill: currentColor; }
+.chatgroup { margin: 8px 8px 2px; font-size: 11.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.chatgroup:first-child { margin-top: 2px; }
+.chatname { width: 100%; margin: 4px 0; font: inherit; font-size: 13.5px; padding: 6px 8px; border: 1px solid var(--focus); border-radius: 8px; background: var(--card); color: var(--ink); }
 .chattitle { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chatdel, .chattab { flex: none; }
-.chattab { font-size: 15px; }
+.chatacts .chattab { font-size: 14px; }
 /* the title on its own line, the two buttons side by side under it (one line each, the list is 240 px wide) */
 .chatshead { flex-wrap: wrap; row-gap: 6px; }
 .chatsheadbtns { display: flex; gap: 6px; flex-basis: 100%; }
+.chatshead #chatsclose { width: 28px; height: 28px; font-size: 13px; }
 .chatsheadbtns .small { white-space: nowrap; }
 #chatsnote:empty { display: none; }
 .chatsfoot { border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; }

@@ -1219,7 +1219,11 @@ async function persistChat(c = S.conv) {
     if (c === S.conv) S.chatId = c.id;
     signalChats();
     chatsNote("");
-  } catch (e) { chatsNote(`This chat could not be saved on this computer: ${e?.message || e}`); }
+  } catch (e) {
+    const t = `This chat could not be saved on this computer: ${e?.message || e}`;
+    chatsNote(t);
+    if (c === S.conv && chatting()) $("revisenote").textContent = t; // seen where you are, not only in the closed list
+  }
   renderChats();
 }
 async function openChat(id) {
@@ -1247,7 +1251,7 @@ async function openChat(id) {
   renderThread();
   render();
   renderChats();
-  if (matchMedia("(max-width: 1100px)").matches) setChatsOpen(false, false);
+  setChatsOpen(false);
   requestAnimationFrame(() => $("thread").lastElementChild?.scrollIntoView({ block: "end" }));
 }
 function newChat() {
@@ -1267,7 +1271,12 @@ async function removeChat(id) {
   try { await H.deleteChat(id); signalChats(); } catch (e) { chatsNote(`Could not delete it: ${e?.message || e}`); }
   if (id === S.chatId) newChat(); else renderChats();
 }
-const chatsNote = (t) => { $("chatsnote").textContent = t; };
+// A note about saving shows in the drawer; while it is closed, a red dot on ☰ says there is one.
+const chatsNote = (t) => {
+  $("chatsnote").textContent = t;
+  $("chatsbtn").classList.toggle("alert", !!t);
+  $("chatsbtn").title = t ? `Your chats: ${t}` : "Your chats (saved only on this computer)";
+};
 // Several chats side by side: each Cloak tab is its own conversation; the chat list, deleting and the save switch
 // follow across tabs. A tab opened for a saved chat opens it by itself (panel.html?chat=<id>).
 function openInTab(id) {
@@ -1275,15 +1284,58 @@ function openInTab(id) {
   Promise.resolve().then(() => chrome.tabs.create({ url })).catch(() => window.open(url, "_blank"));
 }
 const chatWhen = (t) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+// small line icons for the chat rows (built as SVG elements, no markup strings)
+const ICONS = { pencil: ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], pin: ["M9 3h6", "M10 3v6l-3 4h10l-3-4V3", "M12 13v8"] };
+function icon(name) {
+  const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: "14", height: "14", fill: "none", stroke: "currentColor", "stroke-width": "2",
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) s.setAttribute(k, v);
+  for (const d of ICONS[name]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); s.append(p); }
+  return s;
+}
+// Rename: the title turns into a box (Enter saves, Esc cancels, an empty name goes back to the first line as sent).
+// While it is open, the list is not redrawn underneath it.
+let renaming = null, renderAgain = false;
+function startRename(c, item) {
+  renaming = c.id;
+  const input = el("input", { class: "chatname", value: c.title, maxlength: "90", "aria-label": "Chat name" });
+  item.querySelector(".chatopen").replaceWith(input);
+  item.querySelector(".chatacts").hidden = true;
+  input.focus(); input.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    if (save && input.value.trim() !== c.title) {
+      try { await H.renameChat(c.id, input.value); signalChats(); } catch (e) { chatsNote(`Could not rename it: ${e?.message || e}`); }
+    }
+    renaming = null; renderAgain = false;
+    renderChats();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+async function togglePin(c) {
+  try { await H.pinChat(c.id, !c.pinned); signalChats(); } catch (e) { chatsNote(`Could not pin it: ${e?.message || e}`); }
+  renderChats();
+}
 async function renderChats() {
+  if (renaming) { renderAgain = true; return; }
   let chats = [];
   try { chats = await H.listChats(); } catch { chatsNote("Saved chats are not available in this window."); }
-  $("chatlist").replaceChildren(...(chats.length
-    ? chats.map((c) => el("div", { class: `chatitem${c.id === S.chatId ? " on" : ""}` },
+  const row = (c) => el("div", { class: `chatitem${c.id === S.chatId ? " on" : ""}${c.pinned ? " pinned" : ""}` },
       el("button", { class: "chatopen", title: "Open this chat (⌘/Ctrl+click: in a new tab)",
         onclick: (e) => (e.metaKey || e.ctrlKey ? openInTab(c.id) : openChat(c.id)),
         onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); openInTab(c.id); } } },
         el("span", { class: "chattitle" }, c.title), el("span", { class: "fine" }, chatWhen(c.updated))),
+      el("span", { class: "chatacts" },
+      el("button", { class: "iconbtn chatren", title: "Rename this chat", "aria-label": "Rename this chat",
+        onclick: (e) => startRename(c, e.currentTarget.closest(".chatitem")) }, icon("pencil")),
+      el("button", { class: `iconbtn chatpin${c.pinned ? " on" : ""}`, title: c.pinned ? "Unpin" : "Pin to the top",
+        "aria-label": c.pinned ? "Unpin this chat" : "Pin this chat to the top", "aria-pressed": String(c.pinned), onclick: () => togglePin(c) }, icon("pin")),
       el("button", { class: "iconbtn chattab", title: "Open this chat in a new tab", "aria-label": "Open this chat in a new tab",
         onclick: () => openInTab(c.id) }, "↗"),
       el("button", { class: "iconbtn chatdel", title: "Delete this chat from this computer", "aria-label": "Delete this chat",
@@ -1292,27 +1344,34 @@ async function renderChats() {
           if (b.dataset.armed) return removeChat(c.id);
           b.dataset.armed = "1"; b.textContent = "Delete?"; b.classList.add("armed");
           setTimeout(() => { delete b.dataset.armed; b.textContent = "×"; b.classList.remove("armed"); }, 3000);
-        } }, "×")))
-    : [el("p", { class: "fine" }, !savingOn() ? "Saving chats is off." : "No chats yet. A chat is saved here, on this computer, after its first answer.")]));
+        } }, "×")));
+  const pinned = chats.filter((c) => c.pinned), rest = chats.filter((c) => !c.pinned);
+  $("chatlist").replaceChildren(...(!chats.length
+    ? [el("p", { class: "fine" }, !savingOn() ? "Saving chats is off." : "No chats yet. A chat is saved here, on this computer, after its first answer.")]
+    : pinned.length
+    ? [el("p", { class: "chatgroup" }, "Pinned"), ...pinned.map(row), ...(rest.length ? [el("p", { class: "chatgroup" }, "Recent"), ...rest.map(row)] : [])]
+    : rest.map(row)));
   $("chatsclear").disabled = !chats.length;
   $("chatsave").checked = savingOn();
 }
-function setChatsOpen(open, remember = true) {
-  if (remember) { prefs.chatsOpen = open; savePrefs(); } // only the user's own choice is remembered, not the default
+function setChatsOpen(open) {
+  if (!open && renaming) document.activeElement?.blur?.(); // a name being typed is saved, not lost
   document.body.classList.toggle("chatsopen", open);
+  $("chatsback").hidden = !open;
   $("chatsbtn").setAttribute("aria-expanded", String(open));
-  placeSide();
+  if (open) { renderChats(); $("chatsclose").focus(); }
 }
 {
-  // On a narrow window the list lies over the conversation: it starts closed there and closes when the window
-  // becomes narrow (round-5 audit: it covered the answer). On a wide window, the user's own choice is kept.
-  const narrow = matchMedia("(max-width: 1100px)");
-  setChatsOpen(narrow.matches ? false : prefs.chatsOpen ?? true, false);
-  narrow.addEventListener("change", (e) => { if (e.matches) setChatsOpen(false, false); });
+  // The list is a drawer over the page (Mac test 11-26: as a column it left too little room): closed at first,
+  // ☰ opens it; ✕, Esc, a click outside it, opening a chat or a new chat close it.
+  setChatsOpen(false);
   $("chatsbtn").addEventListener("click", () => setChatsOpen(!document.body.classList.contains("chatsopen")));
+  $("chatsclose").addEventListener("click", () => setChatsOpen(false));
+  $("chatsback").addEventListener("click", () => setChatsOpen(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("chatsopen") && !renaming) setChatsOpen(false); });
   $("chatsnew").addEventListener("click", (e) => {
     if (e.metaKey || e.ctrlKey) return openInTab();
-    newChat(); if (matchMedia("(max-width: 1100px)").matches) setChatsOpen(false, false);
+    newChat(); setChatsOpen(false);
   });
   $("chatsnew").addEventListener("auxclick", (e) => { if (e.button === 1) { e.preventDefault(); openInTab(); } });
   $("chatstab").addEventListener("click", () => openInTab());
