@@ -4,7 +4,8 @@ const PAGE = chrome.runtime.getURL("panel.html");
 const MENU = "cloak-hide-selection";
 
 async function openCloak() {
-  const [ctx] = await chrome.runtime.getContexts({ contextTypes: ["TAB"], documentUrls: [PAGE] });
+  // a Cloak tab opened for one chat has "?chat=…" after the address: it counts too
+  const ctx = (await chrome.runtime.getContexts({ contextTypes: ["TAB"] })).find((c) => String(c.documentUrl).split(/[?#]/)[0] === PAGE);
   if (ctx && ctx.tabId >= 0) {
     await chrome.tabs.update(ctx.tabId, { active: true });
     if (ctx.windowId >= 0) await chrome.windows.update(ctx.windowId, { focused: true });

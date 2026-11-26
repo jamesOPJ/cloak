@@ -1268,14 +1268,24 @@ async function removeChat(id) {
   if (id === S.chatId) newChat(); else renderChats();
 }
 const chatsNote = (t) => { $("chatsnote").textContent = t; };
+// Several chats side by side: each Cloak tab is its own conversation; the chat list, deleting and the save switch
+// follow across tabs. A tab opened for a saved chat opens it by itself (panel.html?chat=<id>).
+function openInTab(id) {
+  const url = chrome.runtime.getURL(id ? `panel.html?chat=${encodeURIComponent(id)}` : "panel.html");
+  Promise.resolve().then(() => chrome.tabs.create({ url })).catch(() => window.open(url, "_blank"));
+}
 const chatWhen = (t) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 async function renderChats() {
   let chats = [];
   try { chats = await H.listChats(); } catch { chatsNote("Saved chats are not available in this window."); }
   $("chatlist").replaceChildren(...(chats.length
     ? chats.map((c) => el("div", { class: `chatitem${c.id === S.chatId ? " on" : ""}` },
-      el("button", { class: "chatopen", title: "Open this chat", onclick: () => openChat(c.id) },
+      el("button", { class: "chatopen", title: "Open this chat (⌘/Ctrl+click: in a new tab)",
+        onclick: (e) => (e.metaKey || e.ctrlKey ? openInTab(c.id) : openChat(c.id)),
+        onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); openInTab(c.id); } } },
         el("span", { class: "chattitle" }, c.title), el("span", { class: "fine" }, chatWhen(c.updated))),
+      el("button", { class: "iconbtn chattab", title: "Open this chat in a new tab", "aria-label": "Open this chat in a new tab",
+        onclick: () => openInTab(c.id) }, "↗"),
       el("button", { class: "iconbtn chatdel", title: "Delete this chat from this computer", "aria-label": "Delete this chat",
         onclick: (e) => { // a second press within 3 s deletes: one stray click must not lose a chat
           const b = e.currentTarget;
@@ -1300,7 +1310,12 @@ function setChatsOpen(open, remember = true) {
   setChatsOpen(narrow.matches ? false : prefs.chatsOpen ?? true, false);
   narrow.addEventListener("change", (e) => { if (e.matches) setChatsOpen(false, false); });
   $("chatsbtn").addEventListener("click", () => setChatsOpen(!document.body.classList.contains("chatsopen")));
-  $("chatsnew").addEventListener("click", () => { newChat(); if (matchMedia("(max-width: 1100px)").matches) setChatsOpen(false, false); });
+  $("chatsnew").addEventListener("click", (e) => {
+    if (e.metaKey || e.ctrlKey) return openInTab();
+    newChat(); if (matchMedia("(max-width: 1100px)").matches) setChatsOpen(false, false);
+  });
+  $("chatsnew").addEventListener("auxclick", (e) => { if (e.button === 1) { e.preventDefault(); openInTab(); } });
+  $("chatstab").addEventListener("click", () => openInTab());
   $("chatsave").addEventListener("change", (e) => {
     prefs.history = e.target.checked; savePrefs();
     try { localStorage.setItem("cloak.history", e.target.checked ? "on" : "off"); } catch { /* private window */ }
@@ -1758,7 +1773,8 @@ $("text").addEventListener("blur", () => { if (S.text.trim()) { S.textOpen = fal
 $("editall").addEventListener("click", () => { S.textOpen = true; renderTextStep(); autosize(); $("text").focus(); });
 $("cleartext").addEventListener("click", () => { S.textOpen = true; setText(""); $("text").focus(); });
 // chat layout: a new conversation, the indirect-clue check, the sentence-by-sentence table, Ctrl/Cmd+Enter sends
-$("newchat").addEventListener("click", () => newChat());
+$("newchat").addEventListener("click", (e) => (e.metaKey || e.ctrlKey ? openInTab() : newChat()));
+$("newchat").addEventListener("auxclick", (e) => { if (e.button === 1) { e.preventDefault(); openInTab(); } });
 $("cluebtn").addEventListener("click", () => checkClues());
 $("cmptoggle").addEventListener("click", () => {
   $("cmpwrap").hidden = !$("cmpwrap").hidden;
@@ -2285,3 +2301,4 @@ if (PREVIEW) {
 }
 loadRules();
 takeIncoming();
+{ const id = new URLSearchParams(location.search).get("chat"); if (id) openChat(id); } // opened with "↗" from another tab

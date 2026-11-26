@@ -174,6 +174,9 @@ name shows up in Hidden items while you write, and the **Send** button says when
   never sent anywhere. Its title is the first line of what was sent, so it shows placeholders, not names.
 - **Click a chat** to open it again: the answers with the real values, the same labels for the same people (a reply
   that names Sarah Lin again still sends `[PERSON_2]`), the reply box, and **Show how you used AI**.
+- **Several chats at once**: **↗** next to a chat opens it in a new tab, and **↗ New tab** starts a new chat in
+  another tab, so you can keep several chats open side by side (⌘/Ctrl+click on a chat or on **+ New chat** does the
+  same). Each tab is its own conversation; the list, deleting and the save switch are shared by all Cloak tabs.
 - **×** asks first (*Delete?*); a second press deletes the chat from this computer. **Delete all chats** works the
   same way. A deleted chat is not saved again, even if it is still open in another Cloak tab.
 - Untick **Save chats on this computer** to stop saving new answers, in every Cloak tab (chats already saved stay

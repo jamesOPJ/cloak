@@ -646,7 +646,12 @@ body.chatsopen .chats { display: flex; flex-direction: column; position: fixed; 
 .chatopen { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 7px 8px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; border-radius: 8px; color: var(--ink); }
 .chatopen:hover { background: var(--bg); }
 .chattitle { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chatdel { flex: none; }
+.chatdel, .chattab { flex: none; }
+.chattab { font-size: 15px; }
+/* the title on its own line, the two buttons side by side under it (one line each, the list is 240 px wide) */
+.chatshead { flex-wrap: wrap; row-gap: 6px; }
+.chatsheadbtns { display: flex; gap: 6px; flex-basis: 100%; }
+.chatsheadbtns .small { white-space: nowrap; }
 #chatsnote:empty { display: none; }
 .chatsfoot { border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; }
 .chatsfoot p { margin: 4px 0 8px; }
