@@ -3,7 +3,7 @@
 Cloak is a Chrome extension for people who are not allowed to paste personal data into cloud AI:
 HR staff, lawyers, clinic admins, support agents, engineers with logs full of keys.
 
-It works like any AI chat: one box, a list of your chats on the left. You write your message (your text and what to
+It works like any AI chat: one box, and your chats behind ☰ on the left. You write your message (your text and what to
 do with it). **Gemini Nano, running inside Chrome on your own computer, finds the private parts**
 (names, companies, addresses, sensitive topics) and fixed rules catch the rest (emails, phone numbers, amounts,
 card and account numbers, IDs, passwords, API keys, IBANs…). Everything private becomes a placeholder such as
@@ -82,9 +82,10 @@ Code: [`src/ai.js`](src/ai.js) (Firebase AI Logic), [`src/redact.js`](src/redact
   checking (faded, not final yet), checked on this computer (what was hidden, what is still visible), or could not
   be checked (with what Gemini Nano answered). **Compare sentence by sentence** shows your text and the cloud's
   version side by side in the same box; click a sentence to edit it in place.
-- **Chats**, on the left: every chat is saved after each answer, only in Chrome on this computer (the extension's
-  own IndexedDB, never sent), so you can open it again with the answers restored, the same placeholders and its AI
-  use record. One press on × asks, the second deletes; saving can be turned off.
+- **Chats**, a drawer that slides out from the left (☰): every chat is saved after each answer, only in Chrome on this
+  computer (the extension's own IndexedDB, never sent), so you can open it again with the answers restored, the same
+  placeholders and its AI use record. Rename (✎) or pin (📌) a chat, open one in a new tab (↗) to keep several side
+  by side. One press on × asks, the second deletes; saving can be turned off.
 - **Hidden items panel**, always on the right: Your rules and Lists at the top; everything hidden, grouped by kind,
   with search and sort; a "To check" list of possible
   names, sensitive topics and non-English parts with Hide / Keep / Undo; click an item to jump to it. The panel can
@@ -176,7 +177,7 @@ node build.mjs --zip    # also cloak.zip
 ## Tests
 
 ```
-npm test                # 157 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
+npm test                # 160 unit tests: rules (incl. phone/amount/ID formats of 20+ countries), masking, restoring, lists, topics, diffs, PDF text layout, speed on hostile input
 node e2e/privacy.e2e.mjs [--dark] [--narrow] [--download] [--no-fake]
 node e2e/files.e2e.mjs  # PDFs, screenshots, scanned pages (fictional files in test/fixtures)
 ```
